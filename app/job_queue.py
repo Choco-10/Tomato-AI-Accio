@@ -48,7 +48,7 @@ async def enqueue_job(job_type: str, payload: dict[str, Any]) -> None:
         try:
             async with httpx.AsyncClient(timeout=5) as client:
                 response = await client.post(
-                    f"https://qstash.upstash.io/v2/publish/{settings.worker_url}/internal/jobs",
+                    f"{settings.qstash_url.rstrip('/')}/v2/publish/{settings.worker_url.rstrip('/')}/internal/jobs",
                     headers={
                         "Authorization": f"Bearer {settings.qstash_token}",
                         "Upstash-Forward-X-Tomato-Worker-Token": settings.worker_token,

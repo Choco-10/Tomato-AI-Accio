@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     worker_url: str = ""
     worker_token: str = ""
     qstash_token: str = ""
+    qstash_url: str = "https://qstash.upstash.io"
 
 
 @lru_cache

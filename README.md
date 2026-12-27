@@ -121,7 +121,59 @@ PostgreSQL stores teams, keys, traces, prompts, evaluation data, and semantic-ca
 
 ## Refund-agent demonstration
 
-`POST /api/agent/refund` accepts a customer message and uses model tool calls to look up an order or issue an eligible refund. The admin page includes a demo form for this endpoint. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
+`POST /api/agent/refund` accepts a customer message and uses model tool calls (`lookup_order`, `issue_refund`) to look up an order or issue an eligible refund. The admin page includes a demo form for this endpoint. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
+
+## Setup and Environment
+
+Copy `.env.example` to `.env` and fill in your credentials (never commit `.env` or real keys):
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+Key variables from [`.env.example`](./.env.example):
+
+- `APP_ENV`: `development` locally, `vercel` when hosted.
+- `DATABASE_URL`, `REDIS_URL`: PostgreSQL + `pgvector` and Redis connection strings.
+- `ADMIN_TOKEN`: Bearer token for `/api/admin/*` routes and `/admin` (default `change-me` disables admin APIs locally).
+- `GROQ_API_KEY`, `GROQ_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`: Chat providers (default `openai/gpt-oss-120b` and `openrouter/free`).
+- `GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL`: Embeddings only (`gemini-embedding-2`) for the semantic cache.
+- `EVAL_HOOKS_ENABLED`: Enables `POST /api/eval/team` and `GET /api/eval/providers` when `true`.
+- `QUEUE_BACKEND`: `redis` (local Redis Streams) or `qstash` (hosted callbacks using `WORKER_URL`, `WORKER_TOKEN`, `QSTASH_TOKEN`).
+- `CACHE_SIMILARITY_THRESHOLD`, `CACHE_TTL_SECONDS`: Semantic cache controls (defaults `0.92`, `3600`).
+- `GROQ_*_INR_PER_MILLION`, `OPENROUTER_*_INR_PER_MILLION`: Operator-configured INR rates (default `0`).
+
+### Test Logins & Keys
+
+No static passwords or API keys are committed to the repository.
+
+- **Admin Console (`/admin`)**: Authenticate with the `ADMIN_TOKEN` configured in your environment.
+- **Team API Key**: When `EVAL_HOOKS_ENABLED=true`, create a synthetic team and receive a one-time key via:
+  - `POST /api/eval/team` with optional `{"rpm", "budget_inr", "blocked_topics"}` → returns `{"api_key"}`.
+  - `GET /api/eval/providers` → returns `{"providers": ["groq", "openrouter"]}`.
+- **Cleanup**: Deactivate synthetic teams and revoke keys from `/admin` after testing, and set `EVAL_HOOKS_ENABLED=false` when judging concludes.
+
+## Feature Status
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| M1 Gateway (SSE, tools, 2 providers) | Done | `POST /v1/chat/completions` with Groq + OpenRouter; live completion & SSE verified |
+| M2 Routing, fallback, chaos header | Done | `cheapest`, `fastest`, `best_quality`; `X-Tomato-Chaos: fail-provider=<name>` verified live |
+| M3 Budgets & rate limits | Done | Per-team token/INR budgets, per-key RPM, 429 enforcement |
+| M4 Semantic cache | Done | Team-isolated `pgvector` HNSW cache; local hit verified |
+| M5 Guardrails | Done | PII redaction (email, phone, Aadhaar, PAN incl. Devanagari digits), blocked topics, JSON Schema repair |
+| M6 Prompt registry & evals | Done | Versioning, promotion without deploy, datasets & comparison runs |
+| M7 Observability (async traces, dashboard) | Partial | Local Redis Streams verified; hosted QStash trace persistence unverified |
+| M8 Refund agent | Done | `POST /api/agent/refund` with `lookup_order` & `issue_refund`; latest hosted smoke returned HTTP 200 |
+| G1 Admin UI | Done | Deployed at `/admin` (9 responsive panels) |
+| G2 Load test (50 concurrent streams) | Done (local) | Provider-excluded server p95: 6.19–7.29 ms (latest 6.22 ms), under 50 ms target |
+| G3 Shadow traffic | Partial | Implemented & OpenAPI route deployed; hosted QStash persistence unverified |
+| Bonus: Hindi PII | Partial | Unicode digit regex covers Devanagari phone/Aadhaar digits locally; not full Hindi name DLP |
+
+## AI Usage Log
+
+This project was developed with AI coding assistance (Gemini / Antigravity and similar coding agents) for scaffolding, FastAPI service implementation, test authoring, debugging, load-test optimization, and documentation drafting. All architectural choices, provider selections, deployment configurations, and live verification steps were reviewed and executed by the team. No credentials or real customer data were included in prompts or source control.
 
 ## Tests and performance check
 
