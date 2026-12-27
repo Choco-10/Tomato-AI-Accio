@@ -1,5 +1,7 @@
 # Tomato AI Platform
 
+**Live deployment:** https://tomato-ai-accio.vercel.app | **Admin Console:** https://tomato-ai-accio.vercel.app/admin
+
 Tomato is a multi-tenant AI platform for routing application requests to language-model providers through one OpenAI-compatible API. It gives teams a shared gateway for provider selection and fallback, access controls, request guardrails, usage budgets, semantic caching, and operational visibility.
 
 An application can keep using the familiar chat-completions interface while administrators manage teams, credentials, policies, prompts, and evaluations through the control plane.
