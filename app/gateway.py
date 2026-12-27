@@ -366,6 +366,7 @@ async def chat_completions(
             status = "success"
             streamed_content: list[str] = []
             stream_has_tool_calls = False
+            event_lines: list[str] = []
             try:
                 async for line in upstream.aiter_lines():
                     if line.startswith("data:") and line[5:].strip() != "[DONE]":
@@ -385,9 +386,15 @@ async def chat_completions(
                                 )
                         except (ValueError, TypeError):
                             pass
-                    yield line + "\n"
-                    if not line:
+                    if line:
+                        event_lines.append(line)
+                    elif event_lines:
+                        yield "\n".join(event_lines) + "\n\n"
+                        event_lines.clear()
+                    else:
                         yield "\n"
+                if event_lines:
+                    yield "\n".join(event_lines) + "\n\n"
             except asyncio.CancelledError:
                 status = "cancelled"
                 raise

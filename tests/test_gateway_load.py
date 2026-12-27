@@ -27,9 +27,13 @@ class FakeUpstream:
     async def aiter_lines(self):
         await asyncio.sleep(PROVIDER_DELAY_SECONDS)
         yield 'data: {"choices":[{"delta":{"role":"assistant","content":"ok"}}]}'
+        yield ""
         yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}'
+        yield ""
         yield 'data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1}}'
+        yield ""
         yield "data: [DONE]"
+        yield ""
 
 
 class FakeStreamManager:
@@ -83,6 +87,7 @@ def percentile(values: list[float], value: float) -> float:
 async def configure_test_app(monkeypatch) -> FastAPI:
     app = create_app()
     server_latencies = []
+    settings = Settings()
     team = SimpleNamespace(id="load-team", routing_policy="cheapest", blocked_topics=[])
     auth = TeamAuth(
         team=team,
@@ -111,7 +116,7 @@ async def configure_test_app(monkeypatch) -> FastAPI:
     monkeypatch.setattr(gateway, "get_team_for_request", get_team)
     monkeypatch.setattr(gateway, "record_usage", account_usage)
     monkeypatch.setattr(gateway, "enqueue_trace", no_trace)
-    monkeypatch.setattr(gateway, "get_settings", Settings)
+    monkeypatch.setattr(gateway, "get_settings", lambda: settings)
     app.dependency_overrides[require_team] = provide_auth
     app.dependency_overrides[get_session] = provide_session
     app.state.provider_router = FakeRouter()
@@ -166,6 +171,7 @@ async def test_fifty_concurrent_streams_report_mock_provider_excluded_overhead(
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 assert response.status_code == 200
                 assert "data: [DONE]" in response.text
+                assert response.text.count("\n\n") == 4
                 return elapsed_ms
 
             latencies = await asyncio.gather(*(send_stream() for _ in range(CONCURRENT_STREAMS)))
