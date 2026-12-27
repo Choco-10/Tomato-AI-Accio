@@ -16,8 +16,8 @@ from app.control_plane import router as control_plane_router
 from app.database import SessionFactory, engine, initialize_database
 from app.db_models import MockOrder
 from app.gateway import router as gateway_router
-from app.jobs import process_job
 from app.job_queue import queue_configuration_error
+from app.jobs import process_job
 from app.providers import configured_providers
 from app.redis_client import get_redis
 from app.routing import ProviderRouter
