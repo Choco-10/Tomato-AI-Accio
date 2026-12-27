@@ -52,61 +52,692 @@ def _team_dict(team: Team) -> dict[str, Any]:
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_page() -> str:
     return """<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Tomato AI Admin</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#090b12">
+<title>Tomato AI // Control Room</title>
 <style>
-body{font:16px system-ui;max-width:1000px;margin:32px auto;padding:0 16px;color:#222}
-input,button{padding:9px;margin:4px}button{cursor:pointer}pre{background:#f4f4f4;padding:16px;overflow:auto}
-section{margin:24px 0}h1{color:#d84332}
-</style></head><body>
-<h1>Tomato AI Platform</h1><p>Admin dashboard (synthetic hackathon data only).</p>
-<section><label>Admin token <input id="token" type="password" autocomplete="off"></label>
-<button onclick="loadDashboard()">Load dashboard</button></section>
-<section><h2>Dashboard</h2><pre id="dashboard">
-Enter the admin token to load metrics.
-</pre></section>
-<section><h2>Create team</h2>
-<form id="create-team">
-<input name="name" placeholder="Team name" required>
-<input name="rpm" type="number" min="1" value="60" aria-label="RPM">
-<input name="budget_inr" type="number" min="0" step="0.01" value="0"
- aria-label="Monthly INR budget">
-<input name="token_budget" type="number" min="0" value="0" aria-label="Monthly token budget">
-<select name="routing_policy">
-<option>cheapest</option><option>fastest</option><option>best_quality</option></select>
-<button>Create team</button></form><pre id="new-team-key"></pre></section>
-<section><h2>Teams, budgets, and policies</h2><pre id="teams"></pre>
+:root{
+color-scheme:dark;
+--bg:#090b12;
+--panel:#10141f;
+--line:#252c3b;
+--muted:#8992a8;
+--text:#edf0f7;
+--lime:#c7ff4a;
+--pink:#ff4fd8;
+--cyan:#4de6ff;
+--red:#ff657a}
+
+*{
+box-sizing:border-box}
+body{
+margin:0;
+min-height:100vh;
+color:var(--text);
+font:15px 'Space Grotesk',
+system-ui,
+sans-serif;
+background:radial-gradient(ellipse at 12% 0%,
+#162331 0,
+transparent 36%),
+radial-gradient(ellipse at 90% 8%,
+#24152c 0,
+transparent 28%),
+var(--bg)}
+
+body:before{
+position:fixed;
+inset:0;
+z-index:-1;
+content:"";
+pointer-events:none;
+background-image:linear-gradient(#ffffff05 1px,
+transparent 1px),
+linear-gradient(90deg,
+#ffffff05 1px,
+transparent 1px);
+background-size:36px 36px;
+mask-image:linear-gradient(to bottom,
+#0008,
+transparent 85%)}
+
+.shell{
+width:min(1180px,
+calc(100% - 40px));
+margin:auto;
+padding:34px 0 64px}
+.topbar{
+display:flex;
+justify-content:space-between;
+align-items:center;
+gap:20px;
+margin-bottom:42px}
+
+.brand{
+display:flex;
+align-items:center;
+gap:12px;
+font:500 13px 'DM Mono',
+monospace;
+letter-spacing:.12em;
+text-transform:uppercase}
+.brand-mark{
+display:grid;
+place-items:center;
+width:38px;
+height:38px;
+color:var(--bg);
+font-weight:700;
+background:var(--lime);
+clip-path:polygon(0 0,
+100% 0,
+100% 78%,
+78% 100%,
+0 100%)}
+
+.status{
+display:flex;
+align-items:center;
+gap:9px;
+color:var(--muted);
+font:12px 'DM Mono',
+monospace;
+text-transform:uppercase;
+letter-spacing:.08em}
+.status:before{
+width:8px;
+height:8px;
+border-radius:50%;
+background:var(--pink);
+box-shadow:0 0 12px var(--pink);
+content:""}
+
+.eyebrow{
+margin:0 0 10px;
+color:var(--lime);
+font:12px 'DM Mono',
+monospace;
+letter-spacing:.16em;
+text-transform:uppercase}
+h1{
+max-width:760px;
+margin:0;
+font-size:clamp(36px,
+6vw,
+68px);
+line-height:.98;
+letter-spacing:-.055em}
+h1 span{
+color:var(--lime)}
+.intro{
+max-width:650px;
+margin:18px 0 30px;
+color:#aab2c5;
+font-size:16px;
+line-height:1.65}
+
+.auth{
+display:grid;
+grid-template-columns:minmax(220px,
+1fr) auto;
+align-items:end;
+gap:14px;
+padding:18px;
+border:1px solid #39424f;
+background:#0d111bd9;
+box-shadow:0 0 28px #c7ff4a0a}
+
+.auth-copy{
+grid-column:1/-1}
+.auth-copy > strong{
+display:block;
+font-size:15px}
+.auth-copy p strong{
+display:inline;
+color:var(--pink)}
+.auth-copy p,
+.hint{
+margin:5px 0 0;
+color:var(--muted);
+font-size:13px;
+line-height:1.5}
+.auth-copy code,
+.hint code{
+color:var(--cyan);
+font:12px 'DM Mono',
+monospace}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(12,
+minmax(0,
+1fr));
+gap:18px;
+margin-top:22px}
+.panel{
+min-width:0;
+padding:22px;
+border:1px solid var(--line);
+background:linear-gradient(145deg,
+#131925f2,
+#0d1119f2);
+box-shadow:0 14px 45px #0003}
+.panel h2{
+margin:0;
+font-size:19px;
+letter-spacing:-.02em}
+.panel-head{
+display:flex;
+align-items:center;
+gap:12px;
+margin-bottom:17px}
+.index{
+color:var(--pink);
+font:12px 'DM Mono',
+monospace}
+.dashboard{
+grid-column:span 5}
+.teams{
+grid-column:span 7}
+.create{
+grid-column:span 6}
+.keys{
+grid-column:span 6}
+.prompts{
+grid-column:1/-1}
+
+.field-grid{
+display:grid;
+grid-template-columns:repeat(2,
+minmax(0,
+1fr));
+gap:13px}
+.field{
+display:flex;
+min-width:0;
+flex-direction:column;
+gap:7px}
+.field.full{
+grid-column:1/-1}
+label{
+color:#c7ccda;
+font-size:12px;
+font-weight:600;
+letter-spacing:.03em}
+.field-note{
+color:var(--muted);
+font-size:11px;
+font-weight:400}
+
+input,
+select,
+textarea{
+width:100%;
+min-height:42px;
+padding:10px 12px;
+border:1px solid #30394a;
+border-radius:2px;
+outline:none;
+background:#0a0d15;
+color:var(--text);
+font:13px 'DM Mono',
+monospace}
+textarea{
+min-height:105px;
+resize:vertical}
+input:focus,
+select:focus,
+textarea:focus{
+border-color:var(--cyan);
+box-shadow:0 0 0 2px #4de6ff1a}
+input::placeholder,
+textarea::placeholder{
+color:#687187}
+
+button{
+min-height:42px;
+padding:10px 15px;
+border:1px solid var(--lime);
+border-radius:2px;
+background:var(--lime);
+color:#11150b;
+font:700 12px 'DM Mono',
+monospace;
+letter-spacing:.04em;
+text-transform:uppercase;
+cursor:pointer;
+transition:transform .15s,
+box-shadow .15s}
+button:hover{
+transform:translateY(-1px);
+box-shadow:0 0 18px #c7ff4a36}
+button.secondary{
+border-color:#414b5d;
+background:#171d29;
+color:var(--text)}
+button.secondary:hover{
+border-color:var(--cyan);
+box-shadow:0 0 18px #4de6ff20}
+.actions{
+display:flex;
+flex-wrap:wrap;
+gap:10px;
+margin-top:16px}
+
+.data{
+min-height:92px;
+max-height:310px;
+margin:12px 0 0;
+padding:14px;
+overflow:auto;
+border:1px solid #202838;
+background:#090c13;
+color:#c9d2e5;
+white-space:pre-wrap;
+overflow-wrap:anywhere;
+font:12px/1.6 'DM Mono',
+monospace}
+.empty{
+color:#778198}
+.divider{
+height:1px;
+margin:21px 0;
+background:var(--line)}
+
+.key-dialog{
+width:min(560px,
+calc(100% - 28px));
+max-width:560px;
+padding:0;
+border:1px solid var(--pink);
+background:linear-gradient(145deg,
+#171522,
+#0d1119);
+color:var(--text);
+box-shadow:0 0 50px #ff4fd833}
+.key-dialog::backdrop{
+background:#05060be8;
+backdrop-filter:blur(7px)}
+.key-dialog-content{
+padding:24px}
+.key-dialog h2{
+margin:4px 0 10px;
+font-size:24px;
+line-height:1.15}
+.key-title{
+margin:0 0 7px;
+color:var(--lime);
+font:12px 'DM Mono',
+monospace;
+letter-spacing:.08em;
+text-transform:uppercase}
+.key-warning{
+margin:0 0 12px;
+color:#c4bbca;
+font-size:12px;
+line-height:1.5}
+.key-value{
+display:block;
+margin:14px 0;
+padding:12px;
+border:1px solid #3a3444;
+background:#090b12;
+color:var(--cyan);
+overflow-wrap:anywhere;
+font:12px/1.6 'DM Mono',
+monospace;
+user-select:all;
+cursor:text}
+.key-copy-status{
+min-height:20px;
+margin:8px 0;
+color:var(--lime);
+font-size:12px}
+
+.error{
+color:var(--red)}
+.footer{
+margin-top:28px;
+color:#667087;
+font:11px 'DM Mono',
+monospace;
+letter-spacing:.05em}
+
+@media(max-width:760px){
+.shell{
+width:min(100% - 26px,
+600px);
+padding-top:20px}
+.topbar{
+margin-bottom:34px}
+.auth{
+grid-template-columns:1fr}
+.auth-copy{
+grid-column:auto}
+.auth button{
+width:100%}
+.dashboard,
+.teams,
+.create,
+.keys{
+grid-column:1/-1}
+.panel{
+padding:18px}
+}
+
+@media(max-width:430px){
+.field-grid{
+grid-template-columns:1fr}
+.field.full{
+grid-column:auto}
+.brand{
+font-size:11px}
+.status{
+font-size:10px}
+.key-dialog-content{
+padding:18px}
+}
+
+</style></head>
+<body>
+<main class="shell">
+<header class="topbar">
+<div class="brand">
+<span class="brand-mark">T</span>
+<span>TOMATO AI <span style="color:var(--muted)">/ CONTROL ROOM</span>
+</span>
+</div>
+<div class="status">Synthetic data environment</div>
+</header>
+<p class="eyebrow">Gateway operations // 01</p>
+<h1>Command your<br>
+<span>AI platform.</span>
+</h1>
+<p class="intro">Manage teams, access keys, budgets, routing policies, and prompts from one
+control surface. Use synthetic data for demos.</p>
+<section class="auth" aria-label="Admin authentication">
+ <div class="auth-copy">
+<strong>Admin access</strong>
+<p>This token unlocks this dashboard only. It is <strong>not</strong> the Team API key used
+by your app to call the gateway.</p>
+</div>
+ <div class="field">
+<label for="token">ADMIN_TOKEN <span class="field-note">from your local .env</span>
+</label>
+<input id="token" type="password" autocomplete="current-password"
+placeholder="Enter your admin token">
+</div>
+ <button type="button" onclick="loadDashboard()">Connect dashboard</button>
+</section>
+<div class="grid">
+ <section class="panel dashboard">
+<div class="panel-head">
+<span class="index">01</span>
+<h2>Live metrics</h2>
+</div>
+<p class="hint">Connect with ADMIN_TOKEN to load current platform metrics.</p>
+<pre class="data empty" id="dashboard">Awaiting admin authentication...</pre>
+</section>
+ <section class="panel teams">
+<div class="panel-head">
+<span class="index">02</span>
+<h2>Teams &amp; policies</h2>
+</div>
+<p class="hint">Team IDs appear in the list below. Use an ID to update settings or create a
+key.</p>
+<pre class="data empty" id="teams">Connect to load teams...</pre>
+  <div class="divider">
+</div>
 <form id="update-team">
-<input name="team_id" placeholder="Team ID" required>
-<input name="rpm" type="number" min="1" placeholder="RPM">
-<input name="budget_inr" type="number" min="0" step="0.01" placeholder="INR budget">
-<input name="token_budget" type="number" min="0" placeholder="Token budget">
-<select name="routing_policy">
-<option value="">Keep policy</option><option>cheapest</option><option>fastest</option>
-<option>best_quality</option></select>
-<input name="blocked_topics" placeholder="Blocked topics, comma separated">
-<button>Update team</button></form>
-<form id="create-key"><input name="team_id" placeholder="Team ID" required>
-<button>Create API key</button></form>
-<pre id="key-result"></pre>
-<form id="revoke-key"><input name="key_id" placeholder="Key ID" required>
-<button>Revoke key</button></form></section>
-<section><h2>Prompt registry</h2>
-<form id="create-prompt"><input name="team_id" placeholder="Team ID" required>
-<input name="name" placeholder="Prompt name" required>
-<textarea name="body" placeholder="Prompt body; variables use {{variable}}" required></textarea>
-<button>Create version</button></form>
-<form id="promote-prompt"><input name="team_id" placeholder="Team ID" required>
-<input name="name" placeholder="Prompt name" required>
-<input name="version" type="number" min="1" placeholder="Version" required>
-<button>Promote version</button></form><pre id="prompt-result"></pre></section>
-<form id="list-prompts"><input name="team_id" placeholder="Team ID" required>
-<input name="name" placeholder="Prompt name" required><button>List versions</button></form>
-<script>
+<div class="field-grid">
+   <div class="field">
+<label for="update-team-id">TEAM ID</label>
+<input id="update-team-id" name="team_id" placeholder="Paste a team ID" required>
+</div>
+   <div class="field">
+<label for="update-rpm">REQUESTS / MINUTE</label>
+<input id="update-rpm" name="rpm" type="number" min="1" placeholder="Keep unchanged">
+</div>
+   <div class="field">
+<label for="update-budget">MONTHLY BUDGET (INR)</label>
+<input id="update-budget" name="budget_inr" type="number" min="0" step="0.01"
+placeholder="Keep unchanged">
+</div>
+   <div class="field">
+<label for="update-tokens">MONTHLY TOKEN BUDGET</label>
+<input id="update-tokens" name="token_budget" type="number" min="0"
+placeholder="Keep unchanged">
+</div>
+   <div class="field">
+<label for="update-routing">ROUTING POLICY</label>
+<select id="update-routing" name="routing_policy">
+<option value="">Keep current</option>
+<option value="cheapest">Cheapest</option>
+<option value="fastest">Fastest</option>
+<option value="best_quality">Best quality</option>
+</select>
+</div>
+   <div class="field">
+<label for="blocked-topics">BLOCKED TOPICS <span class="field-note">comma separated</span>
+</label>
+<input id="blocked-topics" name="blocked_topics" placeholder="Optional policy list">
+</div>
+  </div>
+<div class="actions">
+<button>Save team settings</button>
+</div>
+</form>
+ </section>
+ <section class="panel create">
+<div class="panel-head">
+<span class="index">03</span>
+<h2>Create a team</h2>
+</div>
+<p class="hint">A new Team API key will be generated once. Copy and save it securely when
+shown.</p>
+  <form id="create-team">
+<div class="field-grid">
+   <div class="field full">
+<label for="team-name">TEAM NAME</label>
+<input id="team-name" name="name" placeholder="e.g. hackathon-demo" required>
+</div>
+   <div class="field">
+<label for="team-rpm">REQUESTS / MINUTE</label>
+<input id="team-rpm" name="rpm" type="number" min="1" value="60" required>
+</div>
+   <div class="field">
+<label for="team-routing">ROUTING POLICY</label>
+<select id="team-routing" name="routing_policy">
+<option value="cheapest">Cheapest</option>
+<option value="fastest">Fastest</option>
+<option value="best_quality">Best quality</option>
+</select>
+</div>
+   <div class="field">
+<label for="team-budget">MONTHLY BUDGET (INR) <span class="field-note">0 = unlimited</span>
+</label>
+<input id="team-budget" name="budget_inr" type="number" min="0" step="0.01" value="0">
+</div>
+   <div class="field">
+<label for="team-tokens">MONTHLY TOKEN BUDGET <span class="field-note">0 = unlimited</span>
+</label>
+<input id="team-tokens" name="token_budget" type="number" min="0" value="0">
+</div>
+  </div>
+<div class="actions">
+<button>Create team &amp; API key</button>
+</div>
+</form>
+  <pre class="data empty" id="team-create-result" aria-live="polite">Team creation result
+will appear here.</pre>
+ </section>
+ <section class="panel keys">
+<div class="panel-head">
+<span class="index">04</span>
+<h2>Team API keys</h2>
+</div>
+<p class="hint">Create a replacement key if you lost the original. Store it securely; only
+its prefix is retained for later identification.</p>
+  <form id="create-key">
+<div class="field-grid">
+<div class="field full">
+<label for="key-team-id">TEAM ID</label>
+<input id="key-team-id" name="team_id" placeholder="Paste a team ID from Teams & policies"
+required>
+</div>
+</div>
+<div class="actions">
+<button>Create new Team API key</button>
+</div>
+</form>
+  <form id="list-keys">
+<div class="field-grid">
+<div class="field full">
+<label for="list-keys-team-id">LIST KEYS FOR TEAM ID</label>
+<input id="list-keys-team-id" name="team_id" placeholder="Paste a team ID" required>
+</div>
+</div>
+<div class="actions">
+<button class="secondary">List key IDs</button>
+</div>
+</form>
+<pre class="data empty" id="key-list" aria-live="polite">Key IDs and status will appear here.</pre>
+  <div class="divider">
+</div>
+<form id="revoke-key">
+<div class="field-grid">
+<div class="field full">
+<label for="revoke-key-id">KEY ID TO REVOKE</label>
+<input id="revoke-key-id" name="key_id" placeholder="Paste a key ID from the keys list"
+required>
+</div>
+</div>
+<div class="actions">
+<button class="secondary">Revoke key</button>
+</div>
+</form>
+<pre class="data empty" id="key-action-result" aria-live="polite">Key action results will
+appear here.</pre>
+ </section>
+ <section class="panel prompts">
+<div class="panel-head">
+<span class="index">05</span>
+<h2>Prompt registry</h2>
+</div>
+<p class="hint">Create prompt versions, promote a version, or inspect a team's prompt
+history.</p>
+  <form id="create-prompt">
+<div class="field-grid">
+<div class="field">
+<label for="prompt-team-id">TEAM ID</label>
+<input id="prompt-team-id" name="team_id" placeholder="Team ID" required>
+</div>
+<div class="field">
+<label for="prompt-name">PROMPT NAME</label>
+<input id="prompt-name" name="name" placeholder="e.g. refund-assistant" required>
+</div>
+<div class="field full">
+<label for="prompt-body">PROMPT BODY</label>
+<textarea id="prompt-body" name="body" placeholder="Write the prompt. Variables use {{variable}}."
+required>
+</textarea>
+</div>
+</div>
+<div class="actions">
+<button>Create prompt version</button>
+</div>
+</form>
+  <div class="divider">
+</div>
+<div class="field-grid">
+<form id="promote-prompt">
+<div class="field-grid">
+<div class="field">
+<label for="promote-team-id">TEAM ID</label>
+<input id="promote-team-id" name="team_id" placeholder="Team ID" required>
+</div>
+<div class="field">
+<label for="promote-name">PROMPT NAME</label>
+<input id="promote-name" name="name" placeholder="Prompt name" required>
+</div>
+<div class="field">
+<label for="promote-version">VERSION</label>
+<input id="promote-version" name="version" type="number" min="1"
+placeholder="Version number" required>
+</div>
+</div>
+<div class="actions">
+<button class="secondary">Promote version</button>
+</div>
+</form>
+  <form id="list-prompts">
+<div class="field-grid">
+<div class="field">
+<label for="list-team-id">TEAM ID</label>
+<input id="list-team-id" name="team_id" placeholder="Team ID" required>
+</div>
+<div class="field">
+<label for="list-name">PROMPT NAME</label>
+<input id="list-name" name="name" placeholder="Prompt name" required>
+</div>
+</div>
+<div class="actions">
+<button class="secondary">List versions</button>
+</div>
+</form>
+</div>
+<pre class="data empty" id="prompt-result" aria-live="polite">Prompt actions will appear
+here.</pre>
+ </section>
+</div>
+<dialog class="key-dialog" id="one-time-key-dialog" aria-labelledby="one-time-key-title"
+ aria-describedby="one-time-key-description">
+<div class="key-dialog-content">
+<p class="key-title">ONE-TIME SECRET</p>
+<h2 id="one-time-key-title">Copy your Team API key now</h2>
+<p class="key-warning" id="one-time-key-description">This key is shown only once. Copy and
+save it securely. Closing this dialog clears it from the page; it cannot be viewed again.</p>
+<p class="hint">Use it in your app's <code>Authorization: Bearer</code> header.</p>
+<code class="key-value" id="one-time-key-value"></code>
+<p class="key-copy-status" id="key-copy-status" aria-live="polite"></p>
+<div class="actions">
+<button type="button" onclick="copyTeamKey()" autofocus>Copy Team API key</button>
+<button type="button" class="secondary" onclick="closeTeamKey()">Close &amp; hide key</button>
+</div>
+</div>
+</dialog>
+<p class="footer">TOMATO AI // CONTROL PLANE // USE SYNTHETIC DATA ONLY</p><script>
 const token=document.querySelector("#token");
 token.value=sessionStorage.getItem("tomato-admin-token")||"";
 const output=(id,value)=>document.getElementById(id).textContent=JSON.stringify(value,null,2);
 const fields=form=>Object.fromEntries(new FormData(form).entries());
+const keyDialog=document.querySelector("#one-time-key-dialog");
+const keyValue=document.querySelector("#one-time-key-value");
+const keyCopyStatus=document.querySelector("#key-copy-status");
+function showTeamKey(key){
+ keyValue.textContent=key;
+ keyCopyStatus.textContent="Copy the key before closing this dialog.";
+ keyDialog.showModal();
+}
+function closeTeamKey(){
+ keyDialog.close();
+}
+keyDialog.addEventListener("close",()=>{
+ keyValue.textContent="";
+ keyCopyStatus.textContent="";
+});
+keyDialog.addEventListener("cancel",event=>{
+ event.preventDefault();
+ closeTeamKey();
+});
+async function copyTeamKey(){
+ try{
+  await navigator.clipboard.writeText(keyValue.textContent);
+  keyCopyStatus.textContent="Copied. Save it somewhere secure before closing.";
+ }catch(error){
+  keyCopyStatus.textContent="Copy was blocked. Select the key above and copy it manually.";
+ }
+}
 const call=async(path,method="GET",body)=>{
  const response=await fetch(path,{method,headers:{
   Authorization:"Bearer "+token.value,"Content-Type":"application/json"
@@ -125,13 +756,14 @@ document.querySelector("#create-team").onsubmit=async event=>{
  event.preventDefault();const data=fields(event.target);
  try{const result=await call("/api/admin/teams","POST",{...data,rpm:Number(data.rpm),
   budget_inr:Number(data.budget_inr),token_budget:Number(data.token_budget),blocked_topics:[]});
-  output("new-team-key",{team:result.team,api_key:result.api_key});loadDashboard()}
- catch(error){output("new-team-key",{error:error.message})}
+  showTeamKey(result.api_key);
+  output("team-create-result",{team:result.team});document.getElementById("team-create-result").classList.remove("empty");loadDashboard()}
+ catch(error){output("team-create-result",{error:error.message});document.getElementById("team-create-result").classList.add("error")}
 };
 document.querySelector("#update-team").onsubmit=async event=>{
  event.preventDefault();const data=fields(event.target),teamId=data.team_id;delete data.team_id;
  const body={};for(const key of ["rpm","budget_inr","token_budget"])
-  if(data[key])body[key]=Number(data[key]);
+  if(data[key]!=="")body[key]=Number(data[key]);
  if(data.routing_policy)body.routing_policy=data.routing_policy;
  if(data.blocked_topics!==undefined)body.blocked_topics=data.blocked_topics.split(",").map(x=>x.trim()).filter(Boolean);
  try{output("teams",await call("/api/admin/teams/"+teamId,"PATCH",body));loadDashboard()}
@@ -139,13 +771,25 @@ document.querySelector("#update-team").onsubmit=async event=>{
 };
 document.querySelector("#create-key").onsubmit=async event=>{
  event.preventDefault();const {team_id}=fields(event.target);
- try{output("key-result",await call("/api/admin/teams/"+team_id+"/keys","POST",{}))}
- catch(error){output("key-result",{error:error.message})}
+ try{const result=await call("/api/admin/teams/"+team_id+"/keys","POST",{});
+  showTeamKey(result.api_key);
+  output("key-action-result",{status:"New Team API key created. The one-time key dialog is open."});
+  document.getElementById("key-action-result").classList.remove("empty")}
+ catch(error){output("key-action-result",{error:error.message});document.getElementById("key-action-result").classList.add("error")}
+};
+document.querySelector("#list-keys").onsubmit=async event=>{
+ event.preventDefault();const {team_id}=fields(event.target);
+ try{output("key-list",await call("/api/admin/teams/"+team_id+"/keys"));
+  document.getElementById("key-list").classList.remove("empty")}
+ catch(error){output("key-list",{error:error.message});
+  document.getElementById("key-list").classList.add("error")}
 };
 document.querySelector("#revoke-key").onsubmit=async event=>{
  event.preventDefault();const {key_id}=fields(event.target);
- try{await call("/api/admin/keys/"+key_id,"DELETE");output("key-result",{revoked:key_id})}
- catch(error){output("key-result",{error:error.message})}
+ try{await call("/api/admin/keys/"+key_id,"DELETE");
+  output("key-action-result",{revoked:key_id});
+  document.getElementById("key-action-result").classList.remove("empty")}
+ catch(error){output("key-action-result",{error:error.message});document.getElementById("key-action-result").classList.add("error")}
 };
 document.querySelector("#create-prompt").onsubmit=async event=>{
  event.preventDefault();const data=fields(event.target);

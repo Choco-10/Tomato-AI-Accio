@@ -1,171 +1,143 @@
 # Tomato AI Platform
 
-An OpenAI-compatible LLM gateway and internal AI platform for the Accio AI Open Hackathon. The goal is a working, judge-testable implementation of routing, resilience, budgets, semantic caching, guardrails, prompt management, evaluations, async traces, and a refund-resolution agent.
+Tomato is a multi-tenant AI platform for routing application requests to language-model providers through one OpenAI-compatible API. It gives teams a shared gateway for provider selection and fallback, access controls, request guardrails, usage budgets, semantic caching, and operational visibility.
 
-> **Project status:** Groq and OpenRouter Free are configured for chat, with Gemini retained only for cache embeddings. A live Groq completion, SSE stream, forced Groq-to-OpenRouter fallback, and asynchronous trace persistence have now been verified locally. The hosted deployment and 50-stream load test remain unverified. The local admin API is currently disabled because `ADMIN_TOKEN` is still `change-me`; set a real value before using the admin UI or deploying. See [prompt.md](./prompt.md) for the handoff status.
+An application can keep using the familiar chat-completions interface while administrators manage teams, credentials, policies, prompts, and evaluations through the control plane.
 
-## Guides
+## What Tomato provides
 
-- [Deployment guide](./DEPLOYMENT.md): local Docker Compose setup, hosted Vercel/Neon/Upstash setup, environment variables, smoke tests, and troubleshooting.
-- [Code guide](./CODE_GUIDE.md): module and function reference, API routes, data model, and end-to-end workflows.
+- **One chat API:** Send OpenAI-style chat-completion requests to `POST /v1/chat/completions`, including server-sent event (SSE) streaming and tool calls.
+- **Provider routing and resilience:** Route requests to configured Groq and OpenRouter providers. Team policies select a route; retry, circuit-breaker, and fallback behavior handle provider failures.
+- **Team and key management:** Isolate usage by team, issue and revoke team-scoped API keys, and apply per-key request limits.
+- **Usage controls:** Track input/output tokens and configured provider costs against monthly team token and INR budgets.
+- **Request guardrails:** Redact common personal-data patterns before provider calls, block team-configured topics, and validate JSON Schema output with one repair attempt.
+- **Semantic response cache:** Reuse eligible recent responses within the same team when a new request is sufficiently similar.
+- **Prompt and evaluation controls:** Version and promote team prompts, save evaluation datasets, and compare prompt versions across providers.
+- **Operational visibility:** Review request metadata and dashboard summaries for latency, errors, spend, routing, fallback, and cache behavior.
+- **Refund-agent example:** Demonstrate model tool-calling against a small synthetic order dataset using the same authenticated gateway.
 
-## Selected stack
+## How a request works
 
-- **Application:** Python + FastAPI
-- **Database:** PostgreSQL with pgvector
-- **Rate limits and response cache:** Redis
-- **Local async jobs:** Redis Streams
-- **Hosted async jobs:** Upstash QStash callbacks (serverless workers cannot continuously poll Redis Streams)
-- **Chat providers:** Groq (`openai/gpt-oss-120b`) + OpenRouter free-model router (`openrouter/free`)
-- **Cache embeddings:** Gemini Embedding 2 (`gemini-embedding-2`); not used for chat completions
-- **Hosted demo target:** Vercel Hobby for the FastAPI app, Neon Free for PostgreSQL, and Upstash Free for Redis/QStash
-- **Local development:** Docker Compose
+1. An application sends a chat request with a team's bearer API key.
+2. Tomato validates the key, enforces the key's rate limit and team budgets, redacts supported personal-data patterns, and checks team topic restrictions.
+3. The team's routing policy selects the configured provider order. Tomato retries eligible failures and can fall back to another configured provider.
+4. Tomato returns an OpenAI-shaped response or streams it as SSE. It records token and configured-cost usage and queues request metadata for the dashboard.
 
-The hosted path is intended for a hackathon demo, not a production SLA. Free-tier quotas, model availability, acceptable-use terms, and platform limits can change. The application must not silently switch to paid models or services. Keep provider keys in environment variables and use synthetic data only.
+When semantic caching is enabled, eligible requests are checked before provider routing. A cache hit returns the prior response without another chat-provider request.
+
+## Using the chat API
+
+Tomato accepts the OpenAI chat-completions request shape. Use `model: "auto"` to let the team's routing policy choose a provider; the upstream model is configured by the service rather than selected arbitrarily by the caller.
+
+```http
+POST /v1/chat/completions
+Authorization: Bearer <team-api-key>
+Content-Type: application/json
+
+{
+  "model": "auto",
+  "messages": [
+    {"role": "user", "content": "Summarize the benefits of regular exercise."}
+  ],
+  "temperature": 0.2,
+  "max_tokens": 256
+}
+```
+
+Set `"stream": true` to receive SSE. The response uses the OpenAI-compatible completion format. The exact API origin depends on where Tomato is deployed; the [deployment guide](./DEPLOYMENT.md) covers the supported setup options and service configuration.
+
+## Team administration
+
+The password-protected admin interface and API let an administrator:
+
+- Create and deactivate teams.
+- Issue, list, and revoke team API keys. A raw key is shown only when it is created.
+- Set a team's routing policy, request-per-minute limit, monthly token and INR budgets, and blocked topics.
+- Review dashboard summaries and recent request traces.
+- Create, list, and promote team prompt versions.
+
+Teams can also create evaluation datasets and submit evaluation runs through the team-authenticated API. Evaluation results use exact or substring checks against expected outputs; this is a simple repeatable comparison, not an LLM judge or a guarantee of model quality.
+
+## Routing policies and providers
+
+The configured chat providers are Groq and OpenRouter. The default models are `openai/gpt-oss-120b` for Groq and `openrouter/free` for OpenRouter; deployments may configure other models and provider credentials.
+
+Team policies:
+
+- **Cheapest:** Orders providers by configured input/output INR rates. These are operator-supplied rates, not live price discovery.
+- **Fastest:** Prefers providers based on latency observed by the current application process.
+- **Best quality:** Prefers Groq. This is a configured ordering heuristic, not an independent quality measurement.
+
+Provider failures can trigger retries and fallback to the next available route. If no configured provider succeeds, Tomato returns an error rather than silently selecting an unconfigured model. Routing circuits and observed latency are process-local, so they are not shared across multiple application instances.
+
+## Guardrails, budgets, and caching
+
+- **Personal-data redaction:** Tomato detects and masks common email, phone, Aadhaar, and PAN patterns in request messages before sending them to a chat provider. Pattern matching is not comprehensive data-loss prevention; callers should not send sensitive information they are not permitted to share.
+- **Blocked topics:** Each team may configure terms that should be rejected. Matching is case-insensitive substring matching, not semantic content moderation.
+- **Structured output:** A supplied JSON Schema is checked before the provider request. If the first response is invalid, Tomato makes one repair attempt; invalid output after that returns an error.
+- **Rate and budget limits:** Per-key RPM and monthly team token/INR limits are enforced. A limit set to zero is unlimited. Cost tracking depends on the provider rates configured by the operator; unset or zero rates record zero INR cost. Since final token usage is known after a provider responds, a request can cross a budget and still incur provider usage.
+- **Semantic cache:** Caching is limited to simple, non-streaming, single-user-message requests without tools, structured output, or detected redactions. Cache entries are team-scoped and expire after the configured TTL. Similarity is not proof that two requests have the same intent, so caching should be disabled or tuned for workloads where returning a prior response is inappropriate.
+
+## Data and privacy
+
+- API keys are stored as hashes; the raw key is returned only once at creation.
+- Request traces store operational metadata such as provider, model, token counts, configured cost, latency, status, fallback, and cache-hit state. Prompts are not written to request traces.
+- Prompt versions, evaluation examples/results, and eligible semantic-cache responses are stored in the application database. Cache entries include an embedding and a cached response, and are isolated by team.
+- When semantic embeddings are configured, eligible user text is sent to the configured embedding provider (Gemini by default). Chat messages are sent to the selected chat provider after supported redaction.
+- Database, Redis, model-provider, and hosting data-retention practices depend on the services and accounts selected by the operator. Review their terms and configure access, retention, and credentials accordingly.
+
+Use synthetic or otherwise approved data unless your deployment's security, privacy, and provider terms have been reviewed for the data involved.
 
 ## Architecture
 
 ```text
-OpenAI SDK / Tomato refund agent
-              |
-              v
-      FastAPI gateway --------------> Groq / OpenRouter
-              |                         (routing, fallback,
-              |                          retries, guardrails)
-              +---- Redis (limits/cache; Gemini embeddings)
-              |
-              +---- async job queue ----> trace/eval worker ----> PostgreSQL
-              |        local: Streams
-              |        hosted: QStash
-              |
-     control-plane API + admin UI
-       (teams, keys, budgets, policies,
-        prompt versions, eval datasets)
+Application
+    |
+    v
+Tomato API -- routing, retries, guardrails, budgets, cache
+    |                         |
+    v                         v
+Groq / OpenRouter       Redis (limits, cache metrics, jobs)
+                              |
+                              v
+                    Background job processing
+                              |
+                              v
+                 PostgreSQL + pgvector
 ```
 
-The request path should enqueue telemetry and return without waiting for trace persistence. A team-scoped key authenticates each gateway request. The `auto` model is resolved from that team's active routing policy.
+PostgreSQL stores teams, keys, traces, prompts, evaluation data, and semantic-cache entries. Redis supports request limiting, cache metrics, and the local job queue. Background processing persists traces and runs evaluations. The application can run as a Docker Compose deployment or use the serverless topology described in [DEPLOYMENT.md](./DEPLOYMENT.md).
 
-Circuit-breaker state and learned latency are process-local, so they reset on serverless cold starts and are not shared across Vercel instances. Redis remains the shared store for rate-limit counters and cache metrics.
+## Refund-agent demonstration
 
-## Hackathon hosting options
+`POST /api/agent/refund` accepts a customer message and uses model tool calls to look up an order or issue an eligible refund. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
 
-| Option | Advantages | Trade-offs |
-| --- | --- | --- |
-| **Vercel + Neon + Upstash (recommended)** | Lowest-friction $0 demo path; Vercel serves FastAPI functions, Neon Free currently advertises 1 GB Postgres and pgvector, Upstash Free currently advertises 250 MB Redis / 500K commands monthly and 1,000 QStash messages daily. | Serverless cold starts and quotas; workers need queue-triggered callbacks rather than a continuously running process. Each vendor has separate limits and terms. |
-| **AWS** | More control over networking, workers, and service boundaries. | More setup and billing risk; a durable always-on multi-service deployment should not be assumed to fit within $5/month. Free credits/free-tier eligibility vary and may expire. |
-| **Docker Compose** | Reproducible local gateway, database, Redis, and workers without hosting charges. | Not a public demo URL; requires a machine to remain running. |
+## Questions and limitations
 
-For this hackathon, start with Docker Compose and make the app deployable to Vercel plus free external services. Check the current plan limits before deployment; do not provision paid resources without explicit approval. Vercel Hobby is intended for personal, non-commercial use, so confirm the plan terms fit the hackathon use.
+**Can an existing OpenAI client use Tomato?**
 
-Free provider access is rate-limited and can change. Keep the Groq account on its free plan (do not upgrade or enable pay-as-you-go) and use `OPENROUTER_MODEL=openrouter/free`; provider limits are organization- and model-specific. Gemini is used only for cache embeddings; its free tier may use submitted content to improve Google products, so keep all data synthetic. When all configured free routes fail, the gateway returns an error rather than intentionally switching models.
+Yes. Point it at the Tomato API origin, provide a Tomato team key as the bearer token, and use the chat-completions endpoint. Provider-specific behavior and supported request fields still depend on the configured upstream models.
 
-## Implemented capability surface
+**Does Tomato choose a model dynamically?**
 
-- `POST /v1/chat/completions`: OpenAI-compatible requests, streaming SSE, tool calls, and per-team bearer keys.
-- Provider routing by team policy (`cheapest`, `fastest`, `best_quality`) with retries, backoff, circuit breaking, and fallback. Completion timeout is configurable with `PROVIDER_TIMEOUT_SECONDS` (default 30 seconds), with one retry per provider before failover.
-- Per-team request/token/INR budgets and per-key RPM enforcement.
-- Team-isolated semantic response cache with an embedding similarity threshold, TTL, and hit-rate metric.
-- PII redaction before provider calls and in traces; blocked-topic policies; JSON Schema validation and one repair retry.
-- Versioned prompts, datasets, model/prompt evaluation runs, and promotion without deployment.
-- Async request traces and a dashboard for latency percentiles, errors, spend, routing, and cache behavior.
-- Refund-resolution agent using mock orders and gateway-only model access.
-- Optional evaluation hooks, enabled only with an explicit environment flag:
-  - `POST /api/eval/team` with optional `rpm`, `budget_inr`, and `blocked_topics` returns an `api_key`.
-  - `GET /api/eval/providers` returns provider names accepted by `X-Tomato-Chaos: fail-provider=<name>`.
+`auto` applies the team's configured provider policy. The model sent upstream comes from service configuration, not an arbitrary model name in the client request.
 
-## Verified locally
+**Does Tomato guarantee the lowest cost, fastest response, or best answer?**
 
-- Docker Compose starts the gateway, control plane, PostgreSQL, Redis, and worker; gateway `/readyz` returned `ready`, and all five services were running after the latest container recreation.
-- With the local Groq key loaded, a real `model: "auto"` completion succeeded through Groq, SSE completed with `[DONE]`, and `X-Tomato-Chaos: fail-provider=groq` succeeded through OpenRouter. The queued traces recorded both `groq` and `openrouter` (fallback=true).
-- The live model uses completion tokens for reasoning: an intentionally small `max_tokens=32` ended with `finish_reason=length` and no final content; the same smoke test succeeded with `max_tokens=256`.
-- Evaluation hooks are currently disabled (`EVAL_HOOKS_ENABLED=false`), so their routes return 404 until explicitly enabled. Admin routes are also unavailable while `ADMIN_TOKEN=change-me`; neither setting was changed during verification.
-- Before the Groq migration, an eval run completed four comparisons using Gemini and OpenRouter. OpenRouter judged the single dataset example correct for both prompt versions; Gemini returned one provider error per version. This is not a quality benchmark. The current eval defaults are Groq and OpenRouter.
-- `python -m pytest -q` — 18 passed; Ruff check, format check, and `compileall` passed.
-- The Vercel/Neon/Upstash hosted deployment and 50-stream load test have not been performed.
+No. Cost ordering uses operator-configured rates, latency ordering uses process-local observations, and the quality policy is a fixed preference. These are routing strategies, not guarantees.
 
-### Gemini inference diagnosis
+**Are prompts included in traces?**
 
-Earlier calls timed out through both Gemini's native API and its OpenAI-compatible API. The gateway's OpenAI-compatible URL and Bearer authentication match Google's documented format, so there is no obvious endpoint/auth mismatch in the code. Google's troubleshooting docs warn that `models.list` success only proves the key exists; it does not prove the project is eligible to run inference, and imported projects may need verification for free-tier access. Gemini 3.x thinking can also increase latency. The exact cause remains unconfirmed; Gemini is now used only for cache embeddings.
+No. Trace records contain request metadata, not prompt text. Prompts and responses may still be stored for other features, such as prompt management, evaluation datasets, and eligible semantic-cache entries, as described above.
 
-## Local development
+**Is the refund agent ready to process real refunds?**
 
-Requirements: Python 3.12+, Docker Compose, a Groq free-plan API key, an OpenRouter API key using its free route, and a Gemini API key for semantic-cache embeddings.
+No. It is an example integration over synthetic orders and has no connection to a real order or payment system.
 
-1. Copy `.env.example` to `.env`; set `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` (embeddings only), and a non-default `ADMIN_TOKEN`. Keep Groq on its free plan; `GROQ_MODEL` defaults to `openai/gpt-oss-120b` and `OPENROUTER_MODEL` to `openrouter/free`. Set `EVAL_HOOKS_ENABLED=true` only when running the hackathon test hooks.
-2. Start the database, Redis, gateway, and Redis Streams worker:
+**Is this a production SLA or complete safety filter?**
 
-   ```powershell
-   Copy-Item .env.example .env
-   # Edit .env and add your provider keys/admin token.
-   docker compose up --build -d
-   ```
+No. The platform provides useful gateway controls, but it does not replace production security review, comprehensive content moderation, data-loss prevention, provider-policy review, or high-availability engineering. In particular, blocked topics use substring matching and routing health state is process-local. Validate the deployment and policies against your workload before relying on them.
 
-3. Create a demo team and save the one-time API key printed by the command:
+## Run and deploy
 
-   ```powershell
-   docker compose exec gateway python -m app.seed_demo
-   ```
-
-4. Open `http://localhost:8001/admin` for the dashboard and team/key/prompt controls. The gateway API docs are at `http://localhost:8000/docs`; control-plane API docs are at `http://localhost:8001/docs`.
-
-Run the focused test suite and lint:
-
-```powershell
-python -m pip install -e ".[dev]"
-python -m pytest -q
-python -m ruff check app api tests
-python -m ruff format --check app api tests
-```
-
-Example OpenAI-compatible call:
-
-```powershell
-$headers = @{ Authorization = "Bearer <team-api-key>" }
-$body = @{
-  model = "auto"
-  messages = @(@{ role = "user"; content = "Hello from Tomato" })
-} | ConvertTo-Json -Depth 10
-Invoke-RestMethod -Uri "http://localhost:8000/v1/chat/completions" `
-  -Method Post -Headers $headers -ContentType "application/json" -Body $body
-```
-
-For SSE, add `stream = $true` to the PowerShell body. To exercise fallback, add `X-Tomato-Chaos: fail-provider=groq` to the gateway request headers; the request should route to OpenRouter. The refund agent endpoint is `POST http://localhost:8000/api/agent/refund` with `{"customer_message":"Please refund order TOM-1001"}` and the same team bearer key. It uses mock orders seeded at startup.
-
-The eval hooks are deliberately opt-in:
-
-- `POST /api/eval/team` accepts optional `rpm`, `budget_inr`, and `blocked_topics`; its exact response is `{"api_key":"..."}`.
-- `GET /api/eval/providers` lists the accepted chaos-provider names.
-
-## Vercel free-tier deployment (best fit for this hackathon)
-
-Vercel serves the FastAPI app as functions; use external free services for durable state:
-
-1. Create a Neon Free PostgreSQL project (currently 1 GB/project), and enable `vector` in the database.
-2. Create an Upstash Redis Free database for RPM and cache metrics. Configure Upstash QStash for hosted async trace/eval jobs; set `QUEUE_BACKEND=qstash`.
-3. Deploy this repository to Vercel with `APP_ENV=vercel`, `DATABASE_URL` using the SQLAlchemy `postgresql+asyncpg://` driver, and `REDIS_URL` from Upstash.
-4. Set provider keys, `ADMIN_TOKEN`, `WORKER_TOKEN`, `WORKER_URL` to the deployed site's origin (no trailing slash), `QSTASH_TOKEN`, and `EVAL_HOOKS_ENABLED=true` if the evaluator requires the hooks. QStash forwards `X-Tomato-Worker-Token` to `/internal/jobs`.
-5. Set `GROQ_API_KEY`, `GROQ_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL=openrouter/free`, and `GEMINI_API_KEY` (embeddings only), along with the admin/worker/QStash settings above. Keep Groq on its free plan and do not enable paid OpenRouter models.
-
-This serverless setup is a best-effort judging/demo target, not production hosting. Free service quotas can change or pause; Vercel functions have execution limits and cold starts; QStash is used instead of a long-running hosted worker. The Vercel deployment has not been smoke-tested from this workspace. Vercel Hobby is for personal, non-commercial use—check the current terms for the hackathon.
-
-AWS is not the recommended route for this budget. It offers more control, but a durable always-on gateway plus database, Redis, and workers is not a dependable $5/month deployment; free credits are temporary and account/region-dependent. Docker Compose remains the no-hosting-cost local alternative.
-
-Never commit `.env` files or real provider credentials. This implementation is for synthetic hackathon data only; free-provider terms may allow human review or use of prompts to improve the provider's services.
-
-## Free-tier references
-
-- [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
-- [Vercel Python / FastAPI deployment guidance](https://vercel.com/i/best-python-hosting)
-- [Groq GPT-OSS 120B model and speed](https://console.groq.com/docs/model/openai/gpt-oss-120b)
-- [Groq OpenAI API compatibility](https://console.groq.com/docs/openai)
-- [Groq rate limits](https://console.groq.com/docs/rate-limits)
-- [Gemini Embedding 2 model](https://ai.google.dev/gemini-api/docs/models/gemini-embedding-2)
-- [Gemini API troubleshooting](https://aistudio.google.com/docs/troubleshooting)
-- [Gemini API key and project setup](https://aistudio.google.com/docs/api-key)
-- [Gemini OpenAI-compatible API](https://aistudio.google.com/docs/openai)
-- [Neon pricing and plan limits](https://neon.com/pricing)
-- [Neon pgvector documentation](https://neon.com/docs/extensions/pgvector)
-- [Upstash Redis pricing](https://upstash.com/pricing/redis)
-- [Upstash QStash pricing](https://upstash.com/pricing/qstash)
-
-Plan limits and product terms are time-sensitive; re-check them before deploying.
+See the [deployment guide](./DEPLOYMENT.md) for prerequisites, configuration, local Docker Compose use, hosted deployment, and operational troubleshooting. Do not commit provider credentials or expose administrative credentials.
