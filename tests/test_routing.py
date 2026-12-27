@@ -6,7 +6,7 @@ from app.config import Settings
 from app.errors import ProviderError
 from app.providers import LLMProvider, configured_providers
 from app.routing import ProviderRouter
-from app.semantic_cache import cacheable_request
+from app.semantic_cache import _cache_text, cacheable_request
 
 
 class FakeProvider:
@@ -27,6 +27,18 @@ class FakeProvider:
         }
 
 
+class StatusProvider:
+    model = "status-model"
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        self.calls = 0
+
+    async def complete(self, _payload):
+        self.calls += 1
+        raise ProviderError("temporary upstream failure", self.status_code, True)
+
+
 @pytest.mark.asyncio
 async def test_chaos_failure_falls_back_to_second_provider() -> None:
     first = FakeProvider("groq")
@@ -42,6 +54,26 @@ async def test_chaos_failure_falls_back_to_second_provider() -> None:
     assert response["choices"][0]["message"]["content"] == "ok"
     assert first.calls == 0
     assert second.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_retryable_429_falls_back_after_two_attempts(monkeypatch) -> None:
+    async def no_wait(_attempt):
+        return None
+
+    monkeypatch.setattr("app.routing.retry_pause", no_wait)
+    limited = StatusProvider(429)
+    backup = FakeProvider("openrouter")
+    router = ProviderRouter({"groq": limited, "openrouter": backup})
+
+    _, provider, fallback, _ = await router.complete(
+        {"model": "auto", "messages": []}, "cheapest", "auto", None
+    )
+
+    assert provider == "openrouter"
+    assert fallback
+    assert limited.calls == 2
+    assert backup.calls == 1
 
 
 @pytest.mark.asyncio
@@ -108,6 +140,13 @@ def test_semantic_cache_excludes_personalized_or_streaming_requests() -> None:
     assert not cacheable_request(basic, pii_was_redacted=True)
     assert not cacheable_request({**basic, "stream": True}, pii_was_redacted=False)
     assert not cacheable_request({**basic, "tools": [{"type": "function"}]}, pii_was_redacted=False)
+
+
+def test_semantic_cache_namespace_includes_team_and_model() -> None:
+    message = "What are your hours?"
+
+    assert _cache_text("team-a", "model-a", message) != _cache_text("team-b", "model-a", message)
+    assert _cache_text("team-a", "model-a", message) != _cache_text("team-a", "model-b", message)
 
 
 def test_configured_chat_providers_use_groq_and_openrouter() -> None:

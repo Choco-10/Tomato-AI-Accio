@@ -1,5 +1,6 @@
 import httpx
 
+from app.control_plane import admin_page
 from app.control_plane_service import app as control_plane_app
 from app.gateway_service import app as gateway_app
 from app.main import create_app
@@ -16,6 +17,14 @@ async def test_root_redirects_to_admin() -> None:
     assert response.headers["location"] == "/admin"
 
 
+async def test_admin_ui_is_served_with_team_and_policy_controls() -> None:
+    page = await admin_page()
+
+    assert "Tomato AI // Control Room" in page
+    assert "/api/admin/teams" in page
+    assert "routing_policy" in page
+
+
 def test_gateway_exposes_required_openai_and_eval_hook_paths() -> None:
     paths = gateway_app.openapi()["paths"]
 
@@ -30,6 +39,7 @@ def test_control_plane_exposes_team_prompt_and_dashboard_apis() -> None:
     assert "/api/admin/teams" in paths
     assert "/api/prompts/{name}/versions" in paths
     assert "/api/admin/dashboard" in paths
+    assert "/api/admin/shadow/report" in paths
 
 
 def test_eval_defaults_to_configured_chat_providers() -> None:

@@ -130,6 +130,27 @@ class EvalRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class ShadowComparison(Base):
+    __tablename__ = "shadow_comparisons"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    primary_provider: Mapped[str] = mapped_column(String(32))
+    candidate_provider: Mapped[str] = mapped_column(String(32))
+    primary_model: Mapped[str] = mapped_column(String(128))
+    candidate_model: Mapped[str] = mapped_column(String(128))
+    exact_match: Mapped[bool | None] = mapped_column(Boolean)
+    primary_latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    candidate_latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_inr: Mapped[Decimal] = mapped_column(Numeric(14, 6), default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(24), default="success")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+
 class MockOrder(Base):
     __tablename__ = "mock_orders"
 

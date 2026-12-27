@@ -34,6 +34,7 @@ from app.semantic_cache import (
     record_cache_metric,
     store_cached_response,
 )
+from app.shadow import enqueue_shadow_comparison, make_shadow_job
 from app.tracing import enqueue_trace
 from app.usage import calculate_cost_inr, get_team_for_request, record_usage
 
@@ -174,6 +175,13 @@ def _queue_trace(background_tasks: BackgroundTasks, **fields: Any) -> None:
     background_tasks.add_task(enqueue_trace, **fields)
 
 
+async def _enqueue_stream_trace(**fields: Any) -> None:
+    try:
+        await enqueue_trace(**fields)
+    except QueueError:
+        logger.exception("Could not enqueue streamed request trace.")
+
+
 def _queue_failure_trace(
     background_tasks: BackgroundTasks,
     team: Team,
@@ -207,6 +215,7 @@ async def chat_completions(
     auth: TeamDep,
     session: SessionDep,
     chaos: Annotated[str | None, Header(alias="X-Tomato-Chaos")] = None,
+    shadow_provider: Annotated[str | None, Header(alias="X-Tomato-Shadow-Provider")] = None,
 ) -> Any:
     db = session
     started = time.perf_counter()
@@ -235,6 +244,13 @@ async def chat_completions(
         return _api_error(exc, 400, background_tasks)
 
     requested_model = body.model
+    candidate_provider = shadow_provider.strip().casefold() if shadow_provider else None
+    if candidate_provider and candidate_provider not in request.app.state.provider_router.providers:
+        return _api_error(
+            ValueError("Unknown provider in X-Tomato-Shadow-Provider header."),
+            400,
+            background_tasks,
+        )
     if (payload.get("response_format") or {}).get("type") == "json_schema":
         schema = _schema_from(payload)
         if schema is None:
@@ -320,6 +336,7 @@ async def chat_completions(
         options = dict(stream_payload.get("stream_options") or {})
         options["include_usage"] = True
         stream_payload["stream_options"] = options
+        stream_provider_started = time.perf_counter()
         try:
             (
                 manager,
@@ -347,6 +364,8 @@ async def chat_completions(
             input_tokens = 0
             output_tokens = 0
             status = "success"
+            streamed_content: list[str] = []
+            stream_has_tool_calls = False
             try:
                 async for line in upstream.aiter_lines():
                     if line.startswith("data:") and line[5:].strip() != "[DONE]":
@@ -356,6 +375,14 @@ async def chat_completions(
                                 input_tokens, output_tokens = _tokens(part)
                             if part.get("error"):
                                 status = "error"
+                            for choice in part.get("choices", []):
+                                delta = choice.get("delta") or {}
+                                content = delta.get("content")
+                                if isinstance(content, str):
+                                    streamed_content.append(content)
+                                stream_has_tool_calls = stream_has_tool_calls or bool(
+                                    delta.get("tool_calls")
+                                )
                         except (ValueError, TypeError):
                             pass
                     yield line + "\n"
@@ -377,6 +404,8 @@ async def chat_completions(
                     + "\n\n"
                 )
             finally:
+                request_latency_ms = int((time.perf_counter() - started) * 1000)
+                primary_latency_ms = int((time.perf_counter() - stream_provider_started) * 1000)
                 try:
                     await manager.__aexit__(None, None, None)
                 except httpx.HTTPError:
@@ -387,22 +416,49 @@ async def chat_completions(
                     await _record_usage(db, team, [(provider_name, input_tokens, output_tokens)])
                 except SQLAlchemyError:
                     logger.exception("Could not account streamed provider usage.")
-                try:
-                    await enqueue_trace(
-                        team_id=team.id,
-                        route=team.routing_policy,
-                        provider=provider_name,
-                        model=requested_model,
-                        input_tokens=input_tokens,
-                        output_tokens=output_tokens,
-                        cost_inr=cost,
-                        latency_ms=int((time.perf_counter() - started) * 1000),
-                        cache_hit=False,
-                        fallback=fallback,
-                        status=status,
+                background_tasks.add_task(
+                    _enqueue_stream_trace,
+                    team_id=team.id,
+                    route=team.routing_policy,
+                    provider=provider_name,
+                    model=requested_model,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost_inr=cost,
+                    latency_ms=request_latency_ms,
+                    cache_hit=False,
+                    fallback=fallback,
+                    status=status,
+                )
+                if (
+                    candidate_provider
+                    and candidate_provider != provider_name
+                    and status == "success"
+                    and not stream_has_tool_calls
+                ):
+                    shadow_response = {
+                        "choices": [
+                            {
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "".join(streamed_content),
+                                }
+                            }
+                        ]
+                    }
+                    primary_model = request.app.state.provider_router.providers[provider_name].model
+                    background_tasks.add_task(
+                        enqueue_shadow_comparison,
+                        make_shadow_job(
+                            team_id=team.id,
+                            primary_provider=provider_name,
+                            candidate_provider=candidate_provider,
+                            primary_model=primary_model,
+                            primary_latency_ms=primary_latency_ms,
+                            primary_response=shadow_response,
+                            request=payload,
+                        ),
                     )
-                except QueueError:
-                    logger.exception("Could not enqueue streamed request trace.")
 
         return StreamingResponse(
             relay(),
@@ -411,6 +467,7 @@ async def chat_completions(
             background=background_tasks,
         )
 
+    primary_started = time.perf_counter()
     try:
         payload["stream"] = False
         response, provider_name, fallback, usage_records = await _complete_and_validate(
@@ -446,6 +503,7 @@ async def chat_completions(
         )
         return _api_error(exc, exc.status_code, background_tasks)
 
+    primary_latency_ms = int((time.perf_counter() - primary_started) * 1000)
     input_tokens, output_tokens, cost, within_budget = await _record_usage(db, team, usage_records)
     response["model"] = requested_model
     response["usage"] = {
@@ -488,6 +546,20 @@ async def chat_completions(
             )
         except SQLAlchemyError:
             logger.exception("Semantic cache write failed.")
+    if candidate_provider and candidate_provider != provider_name:
+        primary_model = request.app.state.provider_router.providers[provider_name].model
+        background_tasks.add_task(
+            enqueue_shadow_comparison,
+            make_shadow_job(
+                team_id=team.id,
+                primary_provider=provider_name,
+                candidate_provider=candidate_provider,
+                primary_model=primary_model,
+                primary_latency_ms=primary_latency_ms,
+                primary_response=response,
+                request=payload,
+            ),
+        )
     if body.stream:
         return StreamingResponse(
             _stream_from_completion(response),

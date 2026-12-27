@@ -15,6 +15,7 @@ from app.db_models import EvalDataset, EvalRun, PromptVersion, Team, Trace
 from app.errors import ProviderError
 from app.guardrails import redact_pii
 from app.providers import configured_providers
+from app.shadow import run_shadow_comparison
 from app.usage import calculate_cost_inr, get_team_for_request, record_usage
 
 logger = logging.getLogger(__name__)
@@ -204,5 +205,7 @@ async def process_job(session: AsyncSession, message: dict[str, Any]) -> None:
                 run.status = "failed"
                 run.results = {"error": str(exc)}
                 await session.commit()
+    elif job_type == "shadow":
+        await run_shadow_comparison(session, payload)
     else:
         raise ValueError(f"Unsupported job type: {job_type}")

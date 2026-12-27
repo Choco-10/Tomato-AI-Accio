@@ -14,6 +14,7 @@ An application can keep using the familiar chat-completions interface while admi
 - **Semantic response cache:** Reuse eligible recent responses within the same team when a new request is sufficiently similar.
 - **Prompt and evaluation controls:** Version and promote team prompts, save evaluation datasets, and compare prompt versions across providers.
 - **Operational visibility:** Review request metadata and dashboard summaries for latency, errors, spend, routing, fallback, and cache behavior.
+- **Opt-in shadow comparisons:** Send a redacted request to a configured candidate provider asynchronously and review exact-output agreement, latency, tokens, and cost in an admin report.
 - **Refund-agent example:** Demonstrate model tool-calling against a small synthetic order dataset using the same authenticated gateway.
 
 ## How a request works
@@ -24,6 +25,8 @@ An application can keep using the familiar chat-completions interface while admi
 4. Tomato returns an OpenAI-shaped response or streams it as SSE. It records token and configured-cost usage and queues request metadata for the dashboard.
 
 When semantic caching is enabled, eligible requests are checked before provider routing. A cache hit returns the prior response without another chat-provider request.
+
+Trace persistence and opt-in shadow comparisons are queued after the primary response. A shadow provider failure is recorded in the comparison report and does not replace or fail the primary response.
 
 ## Using the chat API
 
@@ -70,6 +73,14 @@ Team policies:
 
 Provider failures can trigger retries and fallback to the next available route. If no configured provider succeeds, Tomato returns an error rather than silently selecting an unconfigured model. Routing circuits and observed latency are process-local, so they are not shared across multiple application instances.
 
+## Shadow traffic
+
+Shadow traffic is opt-in per request. Send `X-Tomato-Shadow-Provider: <provider-name>` with a valid team key to compare the successful primary response with another configured provider. The candidate name must be one of the providers advertised by the evaluator provider hook, and must differ from the provider that served the request. Streaming text completions are supported; streamed tool-call requests are not shadowed.
+
+The primary response is returned normally. Tomato queues the redacted request and a hash of the primary assistant message, then calls the candidate provider in the background. The report is available to an administrator at `GET /api/admin/shadow/report` (optionally filter with `?team_id=<id>`). It includes exact message agreement, provider latency, token counts, configured cost, and error status; it does not store the prompt or either raw response. Shadow calls count against the team's token/INR budget and provider quotas. A zero configured provider rate still reports zero INR and does not mean the provider is free.
+
+The queue must be configured and working for comparisons to run. Shadow jobs carry the already-redacted request through Redis Streams locally or QStash when hosted, so use this feature only for data approved for those services and the candidate provider. The report is an exact-output comparison, not an LLM quality judgment.
+
 ## Guardrails, budgets, and caching
 
 - **Personal-data redaction:** Tomato detects and masks common email, phone, Aadhaar, and PAN patterns in request messages before sending them to a chat provider. Pattern matching is not comprehensive data-loss prevention; callers should not send sensitive information they are not permitted to share.
@@ -111,6 +122,27 @@ PostgreSQL stores teams, keys, traces, prompts, evaluation data, and semantic-ca
 ## Refund-agent demonstration
 
 `POST /api/agent/refund` accepts a customer message and uses model tool calls to look up an order or issue an eligible refund. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
+
+## Tests and performance check
+
+Run the local test and static checks from the repository root:
+
+```powershell
+python -m pytest -q
+python -m ruff check app api tests
+python -m ruff format --check app api tests
+python -m compileall -q app api tests
+```
+
+The 50-stream test uses a local Uvicorn server and a deterministic mock provider, so it exercises the gateway's SSE path without consuming external provider quota:
+
+```powershell
+python -m pytest tests/test_gateway_load.py::test_fifty_concurrent_streams_report_mock_provider_excluded_overhead -q -s
+```
+
+Repeated runs on Windows/Python 3.13 measured 50 concurrent streams at 59.92–62.01 ms server-response p95 with a fixed 10 ms mock-provider wait, or 49.92–52.01 ms estimated gateway overhead. Results straddle the 50 ms target, so G2 is not consistently met. The client-observed p95 was about 449 ms and includes test-client scheduling; these are local single-process measurements, not a Vercel production benchmark. Optimize and rerun the test, then perform a controlled hosted benchmark before making deployment throughput claims.
+
+The 2026-12-27 hosted smoke verified health/readiness, evaluator hooks, non-stream chat, SSE completion, chaos fallback, blocked-topic rejection, and authenticated cache metrics. The deployed refund-agent endpoint returned HTTP 500; QStash delivery and the shadow-comparison changes in this source have not yet been verified on Production.
 
 ## Questions and limitations
 

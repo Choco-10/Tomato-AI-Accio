@@ -15,6 +15,7 @@ from app.db_models import (
     EvalDataset,
     EvalRun,
     PromptVersion,
+    ShadowComparison,
     Team,
     Trace,
 )
@@ -1022,6 +1023,62 @@ async def list_traces(
             }
             for trace in traces
         ]
+    }
+
+
+@router.get("/api/admin/shadow/report")
+async def shadow_report(
+    _: AdminDep,
+    session: SessionDep,
+    team_id: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    if not 1 <= limit <= 1000:
+        raise HTTPException(status_code=422, detail="limit must be between 1 and 1000.")
+    query = select(ShadowComparison).order_by(ShadowComparison.created_at.desc()).limit(limit)
+    if team_id:
+        query = query.where(ShadowComparison.team_id == team_id)
+    rows = (await session.scalars(query)).all()
+    successful = [row for row in rows if row.status == "success"]
+    judged = [row for row in successful if row.exact_match is not None]
+    return {
+        "summary": {
+            "comparisons": len(rows),
+            "successful": len(successful),
+            "errors": sum(row.status != "success" for row in rows),
+            "agreement_rate": (
+                sum(row.exact_match is True for row in judged) / len(judged) if judged else None
+            ),
+            "primary_latency_ms_avg": (
+                sum(row.primary_latency_ms for row in successful) / len(successful)
+                if successful
+                else None
+            ),
+            "candidate_latency_ms_avg": (
+                sum(row.candidate_latency_ms for row in successful) / len(successful)
+                if successful
+                else None
+            ),
+            "candidate_cost_inr": float(sum((row.cost_inr for row in rows), Decimal("0"))),
+        },
+        "comparisons": [
+            {
+                "team_id": row.team_id,
+                "primary_provider": row.primary_provider,
+                "candidate_provider": row.candidate_provider,
+                "primary_model": row.primary_model,
+                "candidate_model": row.candidate_model,
+                "exact_match": row.exact_match,
+                "primary_latency_ms": row.primary_latency_ms,
+                "candidate_latency_ms": row.candidate_latency_ms,
+                "input_tokens": row.input_tokens,
+                "output_tokens": row.output_tokens,
+                "cost_inr": float(row.cost_inr),
+                "status": row.status,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ],
     }
 
 
