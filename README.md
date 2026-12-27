@@ -140,7 +140,8 @@ Key variables from [`.env.example`](./.env.example):
 - `GROQ_API_KEY`, `GROQ_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`: Chat providers (default `openai/gpt-oss-120b` and `openrouter/free`).
 - `GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL`: Embeddings only (`gemini-embedding-2`) for the semantic cache.
 - `EVAL_HOOKS_ENABLED`: Enables `POST /api/eval/team` and `GET /api/eval/providers` when `true`.
-- `QUEUE_BACKEND`: `redis` (local Redis Streams) or `qstash` (hosted callbacks using `WORKER_URL`, `WORKER_TOKEN`, `QSTASH_TOKEN`).
+- `QUEUE_BACKEND`: `redis` (local Redis Streams) or `qstash` (hosted callbacks using `WORKER_URL`, `WORKER_TOKEN`, `QSTASH_TOKEN`, and `QSTASH_URL`).
+- `QSTASH_URL`: Regional Upstash QStash endpoint (default `https://qstash.upstash.io`; e.g., `https://qstash-us-east-1.upstash.io`).
 - `CACHE_SIMILARITY_THRESHOLD`, `CACHE_TTL_SECONDS`: Semantic cache controls (defaults `0.92`, `3600`).
 - `GROQ_*_INR_PER_MILLION`, `OPENROUTER_*_INR_PER_MILLION`: Operator-configured INR rates (default `0`).
 
@@ -164,11 +165,11 @@ No static passwords or API keys are committed to the repository.
 | M4 Semantic cache | Done | Team-isolated `pgvector` HNSW cache; local hit verified |
 | M5 Guardrails | Done | PII redaction (email, phone, Aadhaar, PAN incl. Devanagari digits), blocked topics, JSON Schema repair |
 | M6 Prompt registry & evals | Done | Versioning, promotion without deploy, datasets & comparison runs |
-| M7 Observability (async traces, dashboard) | Partial | Local Redis Streams verified; hosted QStash trace persistence unverified |
+| M7 Observability (async traces, dashboard) | Done | Local Redis Streams and hosted QStash verified (`TRACES_COUNT=2` persisted asynchronously on Production) |
 | M8 Refund agent | Done | `POST /api/agent/refund` with `lookup_order` & `issue_refund`; latest hosted smoke returned HTTP 200 |
 | G1 Admin UI | Done | Deployed at `/admin` (9 responsive panels) |
 | G2 Load test (50 concurrent streams) | Done (local) | Provider-excluded server p95: 6.19–7.29 ms (latest 6.22 ms), under 50 ms target |
-| G3 Shadow traffic | Partial | Implemented & OpenAPI route deployed; hosted QStash persistence unverified |
+| G3 Shadow traffic | Done | Hosted QStash delivery & persistence verified (`comparisons=1`, `successful=1`, `errors=0`, primary avg `241 ms`, candidate avg `623 ms`) |
 | Bonus: Hindi PII | Partial | Unicode digit regex covers Devanagari phone/Aadhaar digits locally; not full Hindi name DLP |
 
 ## AI Usage Log
@@ -194,9 +195,12 @@ python -m pytest tests/test_gateway_load.py::test_fifty_concurrent_streams_repor
 
 The full suite and three standalone post-fix runs measured provider-excluded server p95 at 7.29 ms, 6.19 ms, 7.06 ms, and 6.88 ms, all below the 50 ms target. The 50-stream test now uses cached settings like production and valid SSE framing; the gateway relays each complete SSE event in one body chunk. Client-observed p95 was about 102–107 ms and includes client/network scheduling, not just gateway overhead. These are local Windows single-process mock-provider measurements, not a Vercel production benchmark.
 
-Post-push Production smoke returned 200 for health, readiness, evaluator-provider listing, non-stream chat with Hindi-script input, streaming, forced fallback, and cache metrics; blocked-topic enforcement returned 400. The stream ended with `[DONE]` and valid event separators. The Hindi response did not echo the redaction marker, so the live output alone does not prove what the provider received; local guardrail tests cover the exact redaction. The refund agent still returns HTTP 500. Authenticated trace and shadow reports returned 200 but contained zero rows after a chat with shadow enabled. QStash stats and logs were empty in both checked regions; Production's configured account/queue could not be inspected, so async persistence remains unresolved. After judging ended, the three synthetic eval teams were deactivated and their keys revoked. Evaluator hooks remain enabled until disabled in Vercel and redeployed.
+## Live Production Verification
 
-Queue reliability: QStash/Redis enqueue failures are logged without converting successful chat and refund-agent responses into HTTP 500s, and `/readyz` rejects invalid queue configuration. Vercel must use `QUEUE_BACKEND=qstash` with `QSTASH_TOKEN`, `WORKER_URL`, and `WORKER_TOKEN`; deploy this change and verify readiness plus QStash delivery before considering trace/shadow persistence resolved.
+- **Health & readiness:** `GET /healthz` (`200`), `GET /readyz` (`200`), `GET /api/eval/providers` (`{"providers":["groq","openrouter"]}`).
+- **Local suite:** `51 passed` (`pytest`), `ruff check` passed, `ruff format --check` passed (41 files), `compileall` passed.
+- **Hosted async persistence (Upstash QStash):** After adding configurable `QSTASH_URL` support, a live `model: "auto"` chat request with `X-Tomato-Shadow-Provider: openrouter` persisted **2 trace rows** in `GET /api/admin/traces` and **1 successful shadow comparison** in `GET /api/admin/shadow/report` (`primary_latency_ms_avg: 241.0`, `candidate_latency_ms_avg: 623.0`, `errors: 0`).
+- **Cleanup:** Final post-test cleanup completed.
 
 ## Questions and limitations
 

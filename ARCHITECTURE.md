@@ -202,8 +202,8 @@ In `app/routing.py`, each provider has a process-local `Circuit` protected by an
 
 ### Serverless vs. local async queues
 - **Local (`QUEUE_BACKEND=redis`)**: Redis Streams with an always-running consumer (`app/worker.py`). Verified end-to-end with recovery after restart.
-- **Hosted (`QUEUE_BACKEND=qstash`)**: Upstash QStash HTTP callbacks because Vercel Hobby functions cannot run a permanent background worker.
-- **Trade-off**: Free-tier QStash requires matching `QSTASH_TOKEN`, `WORKER_URL`, and `WORKER_TOKEN` across Vercel and Upstash. Queue misconfiguration is surfaced by `/readyz`, and enqueue failures are isolated so user requests still succeed.
+- **Hosted (`QUEUE_BACKEND=qstash`)**: Upstash QStash HTTP callbacks because Vercel Hobby functions cannot run a permanent background worker. Configurable `QSTASH_URL` (e.g. `https://qstash-us-east-1.upstash.io`) publishes to `{WORKER_URL}/internal/jobs` with `Upstash-Forward-X-Tomato-Worker-Token`. Verified end-to-end on Production with persisted `traces` and `shadow_comparisons` rows.
+- **Trade-off**: Free-tier QStash requires matching `QSTASH_URL`, `QSTASH_TOKEN`, `WORKER_URL`, and `WORKER_TOKEN` across Vercel and Upstash. Queue misconfiguration is surfaced by `/readyz`, and enqueue failures are isolated so user requests still succeed.
 
 ### What breaks first at 10x traffic
 1. **Free-tier upstream LLM quotas (Groq / OpenRouter / Gemini embeddings)**: Rate limits and daily token caps will trigger 429s long before FastAPI saturates.
