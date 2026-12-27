@@ -15,3 +15,7 @@ build/
 /CODE_GUIDE.md
 /DEPLOYMENT.md
 /prompt2.md
+.neon
+node_modules/
+.agents/
+/skills-lock.json

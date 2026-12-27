@@ -137,7 +137,3 @@ No. It is an example integration over synthetic orders and has no connection to 
 **Is this a production SLA or complete safety filter?**
 
 No. The platform provides useful gateway controls, but it does not replace production security review, comprehensive content moderation, data-loss prevention, provider-policy review, or high-availability engineering. In particular, blocked topics use substring matching and routing health state is process-local. Validate the deployment and policies against your workload before relying on them.
-
-## Run and deploy
-
-See the [deployment guide](./DEPLOYMENT.md) for prerequisites, configuration, local Docker Compose use, hosted deployment, and operational troubleshooting. Do not commit provider credentials or expose administrative credentials.
