@@ -246,6 +246,100 @@ grid-column:span 6}
 grid-column:span 6}
 .prompts{
 grid-column:1/-1}
+.traces,
+.shadow,
+.evals,
+.agent{
+grid-column:1/-1}
+
+.metrics{
+display:grid;
+grid-template-columns:repeat(2,minmax(0,1fr));
+gap:10px;
+margin:16px 0}
+.metric{
+min-width:0;
+padding:13px;
+border:1px solid #283142;
+background:#0b0f18}
+.metric span{
+display:block;
+color:var(--muted);
+font:10px 'DM Mono',monospace;
+letter-spacing:.08em;
+text-transform:uppercase}
+.metric strong{
+display:block;
+margin-top:7px;
+color:var(--lime);
+font:600 21px 'DM Mono',monospace;
+overflow-wrap:anywhere}
+.team-spend{
+margin:10px 0}
+.table-wrap{
+max-width:100%;
+overflow:auto;
+border:1px solid #202838;
+background:#090c13}
+table{
+width:100%;
+border-collapse:collapse;
+font:11px/1.5 'DM Mono',monospace;
+text-align:left}
+th,
+td{
+padding:10px 12px;
+border-bottom:1px solid #202838;
+vertical-align:top;
+white-space:nowrap}
+th{
+position:sticky;
+top:0;
+background:#111722;
+color:var(--cyan);
+font-size:10px;
+text-transform:uppercase}
+td{
+color:#c9d2e5}
+tr:last-child td{
+border-bottom:0}
+.nav{
+display:flex;
+flex-wrap:wrap;
+gap:8px;
+margin:-20px 0 24px}
+.nav a{
+padding:8px 10px;
+border:1px solid var(--line);
+color:#b6bfd1;
+font:10px 'DM Mono',monospace;
+text-decoration:none;
+text-transform:uppercase}
+.nav a:hover,
+.nav a:focus-visible{
+border-color:var(--cyan);
+color:var(--cyan)}
+.auth-actions{
+display:flex;
+flex-wrap:wrap;
+gap:10px}
+.status.connected:before{
+background:var(--lime);
+box-shadow:0 0 12px var(--lime)}
+.status.failed:before{
+background:var(--red);
+box-shadow:0 0 12px var(--red)}
+.data.compact{
+min-height:54px;
+max-height:260px}
+.notice{
+margin:12px 0 0;
+padding:10px 12px;
+border-left:2px solid var(--cyan);
+background:#4de6ff0b;
+color:#aab2c5;
+font-size:12px;
+line-height:1.55}
 
 .field-grid{
 display:grid;
@@ -422,6 +516,8 @@ width:100%}
 .create,
 .keys{
 grid-column:1/-1}
+.metrics{
+grid-template-columns:repeat(2,minmax(0,1fr))}
 .panel{
 padding:18px}
 }
@@ -448,14 +544,23 @@ padding:18px}
 <span>TOMATO AI <span style="color:var(--muted)">/ CONTROL ROOM</span>
 </span>
 </div>
-<div class="status">Synthetic data environment</div>
+<div class="status" id="connection-status" role="status" aria-live="polite">Not connected</div>
 </header>
 <p class="eyebrow">Gateway operations // 01</p>
 <h1>Command your<br>
 <span>AI platform.</span>
 </h1>
 <p class="intro">Manage teams, access keys, budgets, routing policies, and prompts from one
-control surface. Use synthetic data for demos.</p>
+control surface. Explore telemetry, evaluation runs, shadow comparisons, and the synthetic
+refund agent from this responsive operations console.</p>
+<nav class="nav" aria-label="Control room sections">
+<a href="#overview">Overview</a>
+<a href="#team-management">Teams</a>
+<a href="#trace-explorer">Traces</a>
+<a href="#shadow-report">Shadow</a>
+<a href="#evaluation-tools">Evaluations</a>
+<a href="#refund-demo">Refund demo</a>
+</nav>
 <section class="auth" aria-label="Admin authentication">
  <div class="auth-copy">
 <strong>Admin access</strong>
@@ -463,30 +568,42 @@ control surface. Use synthetic data for demos.</p>
 by your app to call the gateway.</p>
 </div>
  <div class="field">
-<label for="token">ADMIN_TOKEN <span class="field-note">from your local .env</span>
+<label for="token">ADMIN_TOKEN <span class="field-note">from deployment settings</span>
 </label>
 <input id="token" type="password" autocomplete="current-password"
 placeholder="Enter your admin token">
 </div>
+ <div class="auth-actions">
  <button type="button" onclick="loadDashboard()">Connect dashboard</button>
+ <button type="button" class="secondary" onclick="disconnectDashboard()">Disconnect</button>
+ </div>
 </section>
 <div class="grid">
- <section class="panel dashboard">
+ <section class="panel dashboard" id="overview">
 <div class="panel-head">
 <span class="index">01</span>
 <h2>Live metrics</h2>
 </div>
-<p class="hint">Connect with ADMIN_TOKEN to load current platform metrics.</p>
+<p class="hint">Rolling 24-hour latency, errors, spend, and spend by team.</p>
+<div class="metrics" aria-label="24-hour platform metrics">
+<div class="metric"><span>Latency p50</span><strong id="metric-p50">--</strong></div>
+<div class="metric"><span>Latency p95</span><strong id="metric-p95">--</strong></div>
+<div class="metric"><span>Error rate</span><strong id="metric-errors">--</strong></div>
+<div class="metric"><span>Spend / 24h</span><strong id="metric-spend">--</strong></div>
+</div>
+<h3 class="hint">Spend by team</h3>
+<div class="table-wrap team-spend" id="spend-by-team" aria-live="polite">
+Connect to load spend.</div>
 <pre class="data empty" id="dashboard">Awaiting admin authentication...</pre>
 </section>
- <section class="panel teams">
+ <section class="panel teams" id="team-management">
 <div class="panel-head">
 <span class="index">02</span>
 <h2>Teams &amp; policies</h2>
 </div>
 <p class="hint">Team IDs appear in the list below. Use an ID to update settings or create a
 key.</p>
-<pre class="data empty" id="teams">Connect to load teams...</pre>
+<div class="table-wrap" id="teams" aria-live="polite">Connect to load teams...</div>
   <div class="divider">
 </div>
 <form id="update-team">
@@ -690,6 +807,112 @@ placeholder="Version number" required>
 <pre class="data empty" id="prompt-result" aria-live="polite">Prompt actions will appear
 here.</pre>
  </section>
+ <section class="panel traces" id="trace-explorer">
+<div class="panel-head"><span class="index">06</span><h2>Recent request traces</h2></div>
+<p class="hint">Inspect provider, latency, token usage, fallback, cache, and status metadata.
+Trace rows do not include request prompts.</p>
+<div class="field-grid">
+<div class="field">
+<label for="trace-team-id">OPTIONAL TEAM ID FILTER</label>
+<input id="trace-team-id" placeholder="All teams">
+</div>
+<div class="field">
+<label for="trace-limit">ROWS</label>
+<select id="trace-limit">
+<option>50</option><option selected>100</option><option>250</option>
+</select>
+</div>
+</div>
+<div class="actions"><button type="button" onclick="loadTraces()">Refresh traces</button></div>
+<div class="table-wrap data compact" id="trace-results" aria-live="polite">
+Connect to load traces.</div>
+ </section>
+ <section class="panel shadow" id="shadow-report">
+<div class="panel-head"><span class="index">07</span><h2>Shadow comparison report</h2></div>
+<p class="hint">Opt-in candidate-model comparisons. Only metadata and exact-match status are
+shown; raw prompts and responses are not stored in this report.</p>
+<div class="field-grid">
+<div class="field">
+<label for="shadow-team-id">OPTIONAL TEAM ID FILTER</label>
+<input id="shadow-team-id" placeholder="All teams">
+</div>
+</div>
+<div class="actions">
+<button type="button" onclick="loadShadowReport()">Refresh report</button>
+</div>
+<div class="metrics" aria-label="Shadow comparison summary">
+<div class="metric"><span>Comparisons</span><strong id="shadow-count">--</strong></div>
+<div class="metric"><span>Exact agreement</span><strong id="shadow-agreement">--</strong></div>
+<div class="metric"><span>Avg primary latency</span>
+<strong id="shadow-primary-latency">--</strong></div>
+<div class="metric"><span>Avg candidate latency</span>
+<strong id="shadow-candidate-latency">--</strong></div>
+</div>
+<div class="table-wrap data compact" id="shadow-results" aria-live="polite">
+Connect to load comparisons.</div>
+ </section>
+ <section class="panel evals" id="evaluation-tools">
+<div class="panel-head"><span class="index">08</span><h2>Evaluation runner</h2></div>
+<p class="hint">Use a Team API key. Dataset examples accept <code>input</code> and an optional
+<code>expected_contains</code> or <code>expected_output</code>. A run requires at least two
+versions of the named prompt.</p>
+<div class="field-grid">
+<div class="field">
+<label for="eval-team-key">TEAM API KEY
+<span class="field-note">kept only in this page's memory</span></label>
+<input id="eval-team-key" type="password" autocomplete="off" placeholder="Team API key">
+</div>
+<div class="field">
+<label for="eval-prompt-name">PROMPT NAME</label>
+<input id="eval-prompt-name" value="refund-agent" placeholder="e.g. refund-agent">
+</div>
+<div class="field">
+<label for="eval-dataset-name">DATASET NAME</label>
+<input id="eval-dataset-name" value="control-room-demo">
+</div>
+<div class="field">
+<label for="eval-dataset-id">DATASET ID</label>
+<input id="eval-dataset-id" placeholder="Create a dataset or paste its ID">
+</div>
+<div class="field full">
+<label for="eval-examples">EXAMPLES (JSON ARRAY)</label>
+<textarea id="eval-examples">
+[{"input":"Reply with the word READY.","expected_contains":"READY"}]
+</textarea>
+</div>
+<div class="field full">
+<label for="eval-models">MODELS / PROVIDERS
+<span class="field-note">comma-separated; at least two distinct providers</span></label>
+<input id="eval-models" value="groq,openrouter">
+</div>
+</div>
+<div class="actions">
+<button type="button" onclick="createEvalDataset()">Create dataset</button>
+<button type="button" class="secondary" onclick="startEvalRun()">Queue evaluation</button>
+</div>
+<pre class="data compact empty" id="eval-result" aria-live="polite">
+Dataset and run status will appear here.</pre>
+ </section>
+ <section class="panel agent" id="refund-demo">
+<div class="panel-head"><span class="index">09</span><h2>Refund-agent demo</h2></div>
+<p class="hint">Send a synthetic order question through the configured gateway tools. Use a
+Team API key; this is not a real order or payment system.</p>
+<div class="field-grid">
+<div class="field">
+<label for="agent-team-key">TEAM API KEY <span class="field-note">not saved</span></label>
+<input id="agent-team-key" type="password" autocomplete="off" placeholder="Team API key">
+</div>
+<div class="field full">
+<label for="agent-message">CUSTOMER MESSAGE</label>
+<textarea id="agent-message" maxlength="4000">What is the status of order TOM-1001?</textarea>
+</div>
+</div>
+<p class="notice">Synthetic order IDs: TOM-1001, TOM-1002, and TOM-1003. Asking to refund an
+eligible order changes only the demo database's refund state.</p>
+<div class="actions"><button type="button" onclick="runRefundDemo()">Run refund agent</button></div>
+<pre class="data compact empty" id="agent-result" aria-live="polite">
+Agent resolution will appear here.</pre>
+ </section>
 </div>
 <dialog class="key-dialog" id="one-time-key-dialog" aria-labelledby="one-time-key-title"
  aria-describedby="one-time-key-description">
@@ -739,19 +962,238 @@ async function copyTeamKey(){
   keyCopyStatus.textContent="Copy was blocked. Select the key above and copy it manually.";
  }
 }
-const call=async(path,method="GET",body)=>{
- const response=await fetch(path,{method,headers:{
-  Authorization:"Bearer "+token.value,"Content-Type":"application/json"
- },body:body?JSON.stringify(body):undefined});
- const result=await response.json();
- if(!response.ok)throw new Error(result.detail?.message||result.detail||"Request failed");
+const readResponse=async response=>{
+ const raw=await response.text();
+ let result=null;
+ if(raw){
+  try{result=JSON.parse(raw)}
+  catch{if(response.ok)throw new Error("The server returned an invalid JSON response");
+   result={detail:raw}}
+ }
+ if(!response.ok){
+  const detail=result?.detail;
+  throw new Error(typeof detail==="string"?detail:detail?.message||"HTTP "+response.status);
+ }
  return result;
 };
+const call=async(path,method="GET",body)=>{
+ const response=await fetch(path,{method,headers:{
+  Authorization:"Bearer "+token.value.trim(),"Content-Type":"application/json"
+ },body:body===undefined?undefined:JSON.stringify(body)});
+ return readResponse(response);
+};
+const teamCall=async(path,key,method="GET",body)=>{
+ const response=await fetch(path,{method,headers:{
+  Authorization:"Bearer "+key.trim(),"Content-Type":"application/json"
+ },body:body===undefined?undefined:JSON.stringify(body)});
+ return readResponse(response);
+};
+const setConnection=(message,state="")=>{
+ const element=document.getElementById("connection-status");
+ element.textContent=message;
+ element.classList.remove("connected","failed");
+ if(state)element.classList.add(state);
+};
+function renderTable(id,columns,rows){
+ const host=document.getElementById(id);
+ host.replaceChildren();
+ if(!rows.length){
+  host.textContent="No records found.";
+  host.classList.add("empty");
+  return;
+ }
+ const table=document.createElement("table");
+ const head=document.createElement("thead");
+ const headerRow=document.createElement("tr");
+ for(const column of columns){
+  const cell=document.createElement("th");
+  cell.scope="col";
+  cell.textContent=column.label;
+  headerRow.append(cell);
+ }
+ head.append(headerRow);
+ const body=document.createElement("tbody");
+ for(const row of rows){
+  const tr=document.createElement("tr");
+  for(const column of columns){
+   const cell=document.createElement("td");
+   const value=row[column.key];
+   cell.textContent=value===null||value===undefined?"--":
+    typeof value==="object"?JSON.stringify(value):String(value);
+   tr.append(cell);
+  }
+  body.append(tr);
+ }
+ table.append(head,body);
+ host.append(table);
+ host.classList.remove("empty");
+}
+const inr=value=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",
+ maximumFractionDigits:2}).format(value||0);
+const latency=value=>value===null||value===undefined?"--":Math.round(value)+" ms";
 async function loadDashboard(){
- sessionStorage.setItem("tomato-admin-token",token.value);
- try{output("dashboard",await call("/api/admin/dashboard"));
-     output("teams",await call("/api/admin/teams"))}
- catch(error){output("dashboard",{error:error.message})}
+ const adminToken=token.value.trim();
+ if(!adminToken){setConnection("Admin token required","failed");return}
+ sessionStorage.setItem("tomato-admin-token",adminToken);
+ setConnection("Connecting...");
+ try{
+  const [metrics,teamResult]=await Promise.all([
+   call("/api/admin/dashboard"),call("/api/admin/teams")
+  ]);
+  document.getElementById("metric-p50").textContent=latency(metrics.p50_latency_ms);
+  document.getElementById("metric-p95").textContent=latency(metrics.p95_latency_ms);
+  document.getElementById("metric-errors").textContent=
+   ((metrics.error_rate||0)*100).toFixed(1)+"%";
+  document.getElementById("metric-spend").textContent=inr(metrics.spend_inr);
+  renderTable("spend-by-team",[
+   {key:"team",label:"Team"},{key:"spend_inr",label:"Spend"}
+  ],(metrics.spend_by_team||[]).map(row=>({...row,spend_inr:inr(row.spend_inr)})));
+  output("dashboard",metrics);
+  renderTable("teams",[
+   {key:"name",label:"Team"},{key:"id",label:"Team ID"},
+   {key:"routing_policy",label:"Policy"},{key:"rpm",label:"RPM"},
+   {key:"spent_inr",label:"Spent (INR)"},{key:"active",label:"Active"}
+  ],teamResult.teams||[]);
+  setConnection("Connected","connected");
+  await Promise.all([loadTraces(),loadShadowReport()]);
+ }catch(error){
+   clearPrivilegedViews("Unavailable: "+error.message);
+  output("dashboard",{error:error.message});
+  setConnection("Connection failed","failed");
+ }
+}
+function disconnectDashboard(){
+ sessionStorage.removeItem("tomato-admin-token");
+ token.value="";
+ setConnection("Not connected");
+  if(keyDialog.open)closeTeamKey();
+ clearPrivilegedViews("Connect to load this data.");
+}
+function clearPrivilegedViews(message){
+  document.getElementById("dashboard").textContent=message;
+  for(const id of ["metric-p50","metric-p95","metric-errors","metric-spend",
+   "shadow-count","shadow-agreement","shadow-primary-latency","shadow-candidate-latency"])
+   document.getElementById(id).textContent="--";
+  for(const id of ["teams","spend-by-team","trace-results","shadow-results"]){
+   const element=document.getElementById(id);
+   element.replaceChildren();
+   element.textContent=message;
+  }
+  for(const id of ["team-create-result","key-list","key-action-result","prompt-result",
+   "eval-result","agent-result"])
+   document.getElementById(id).textContent=message;
+ document.getElementById("eval-team-key").value="";
+ document.getElementById("agent-team-key").value="";
+}
+async function loadTraces(){
+ try{
+  const query=new URLSearchParams({limit:document.getElementById("trace-limit").value});
+  const teamId=document.getElementById("trace-team-id").value.trim();
+  if(teamId)query.set("team_id",teamId);
+  const result=await call("/api/admin/traces?"+query.toString());
+  const rows=(result.traces||[]).map(trace=>({
+   ...trace,created_at:(trace.created_at||"").replace("T"," ").slice(0,19),
+   tokens:(trace.input_tokens||0)+" / "+(trace.output_tokens||0),
+   cost_inr:inr(trace.cost_inr)
+  }));
+  renderTable("trace-results",[
+   {key:"created_at",label:"Created"},{key:"team_id",label:"Team"},
+   {key:"route",label:"Route"},{key:"provider",label:"Provider"},
+   {key:"model",label:"Model"},{key:"latency_ms",label:"Latency ms"},
+   {key:"tokens",label:"In / out tokens"},{key:"cost_inr",label:"Cost"},
+   {key:"cache_hit",label:"Cache"},{key:"fallback",label:"Fallback"},
+   {key:"status",label:"Status"}
+  ],rows);
+ }catch(error){output("trace-results",{error:error.message})}
+}
+async function loadShadowReport(){
+ try{
+  const query=new URLSearchParams({limit:"100"});
+  const teamId=document.getElementById("shadow-team-id").value.trim();
+  if(teamId)query.set("team_id",teamId);
+  const report=await call("/api/admin/shadow/report?"+query.toString());
+  const summary=report.summary||{};
+  document.getElementById("shadow-count").textContent=summary.comparisons??0;
+  document.getElementById("shadow-agreement").textContent=
+   summary.agreement_rate===null||summary.agreement_rate===undefined?"--":
+   (summary.agreement_rate*100).toFixed(1)+"%";
+  document.getElementById("shadow-primary-latency").textContent=
+   latency(summary.primary_latency_ms_avg);
+  document.getElementById("shadow-candidate-latency").textContent=
+   latency(summary.candidate_latency_ms_avg);
+  const rows=(report.comparisons||[]).map(row=>({
+   ...row,created_at:(row.created_at||"").replace("T"," ").slice(0,19),
+   providers:row.primary_provider+" to "+row.candidate_provider,
+   latency:latency(row.primary_latency_ms)+" / "+latency(row.candidate_latency_ms),
+   cost_inr:inr(row.cost_inr),
+   exact_match:row.exact_match===null?"not scored":row.exact_match?"match":"different"
+  }));
+  renderTable("shadow-results",[
+   {key:"created_at",label:"Created"},{key:"team_id",label:"Team"},
+   {key:"providers",label:"Primary to candidate"},{key:"latency",label:"Latency"},
+   {key:"input_tokens",label:"Input tokens"},{key:"output_tokens",label:"Output tokens"},
+   {key:"cost_inr",label:"Candidate cost"},{key:"exact_match",label:"Agreement"},
+   {key:"status",label:"Status"}
+  ],rows);
+ }catch(error){output("shadow-results",{error:error.message})}
+}
+async function createEvalDataset(){
+ const key=document.getElementById("eval-team-key").value;
+ try{
+  const examples=JSON.parse(document.getElementById("eval-examples").value);
+  if(!Array.isArray(examples)||examples.length===0)
+   throw new Error("Examples must be a non-empty JSON array.");
+  const result=await teamCall("/api/evals/datasets",key,"POST",{
+   name:document.getElementById("eval-dataset-name").value,
+   examples
+  });
+  document.getElementById("eval-dataset-id").value=result.dataset_id;
+  output("eval-result",{status:"dataset created",dataset_id:result.dataset_id});
+  document.getElementById("eval-result").classList.remove("error","empty");
+ }catch(error){
+  output("eval-result",{error:error.message});
+  document.getElementById("eval-result").classList.add("error");
+ }
+}
+async function startEvalRun(){
+ const key=document.getElementById("eval-team-key").value;
+ try{
+  const models=document.getElementById("eval-models").value.split(",")
+   .map(value=>value.trim()).filter(Boolean);
+  const result=await teamCall("/api/evals/runs",key,"POST",{
+   prompt_name:document.getElementById("eval-prompt-name").value.trim(),
+   dataset_id:document.getElementById("eval-dataset-id").value.trim(),
+   models
+  });
+  output("eval-result",result);
+  document.getElementById("eval-result").classList.remove("error","empty");
+  await pollEvalRun(result.run_id,key);
+ }catch(error){
+  output("eval-result",{error:error.message});
+  document.getElementById("eval-result").classList.add("error");
+ }
+}
+async function pollEvalRun(runId,key){
+ for(let attempt=0;attempt<20;attempt++){
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  const result=await teamCall("/api/evals/runs/"+encodeURIComponent(runId),key);
+  output("eval-result",result);
+  if(!["queued","running"].includes(result.status))return;
+ }
+ output("eval-result",{run_id:runId,status:"still queued",
+  detail:"Refresh or check the worker/queue before retrying."});
+}
+async function runRefundDemo(){
+ const key=document.getElementById("agent-team-key").value;
+ const message=document.getElementById("agent-message").value;
+ try{
+  const result=await teamCall("/api/agent/refund",key,"POST",{customer_message:message});
+  output("agent-result",result);
+  document.getElementById("agent-result").classList.remove("error","empty");
+ }catch(error){
+  output("agent-result",{error:error.message});
+  document.getElementById("agent-result").classList.add("error");
+ }
 }
 document.querySelector("#create-team").onsubmit=async event=>{
  event.preventDefault();const data=fields(event.target);

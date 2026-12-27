@@ -13,7 +13,7 @@ An application can keep using the familiar chat-completions interface while admi
 - **Request guardrails:** Redact common personal-data patterns before provider calls, block team-configured topics, and validate JSON Schema output with one repair attempt.
 - **Semantic response cache:** Reuse eligible recent responses within the same team when a new request is sufficiently similar.
 - **Prompt and evaluation controls:** Version and promote team prompts, save evaluation datasets, and compare prompt versions across providers.
-- **Operational visibility:** Review request metadata and dashboard summaries for latency, errors, spend, routing, fallback, and cache behavior.
+- **Operational visibility:** Review 24-hour p50/p95 latency, errors, spend by team, and recent request metadata for routing, fallback, and cache behavior.
 - **Opt-in shadow comparisons:** Send a redacted request to a configured candidate provider asynchronously and review exact-output agreement, latency, tokens, and cost in an admin report.
 - **Refund-agent example:** Demonstrate model tool-calling against a small synthetic order dataset using the same authenticated gateway.
 
@@ -51,15 +51,15 @@ Set `"stream": true` to receive SSE. The response uses the OpenAI-compatible com
 
 ## Team administration
 
-The password-protected admin interface and API let an administrator:
+The password-protected, responsive admin interface and API let an administrator:
 
 - Create and deactivate teams.
 - Issue, list, and revoke team API keys. A raw key is shown only when it is created.
 - Set a team's routing policy, request-per-minute limit, monthly token and INR budgets, and blocked topics.
-- Review dashboard summaries and recent request traces.
+- Review dashboard summaries, spend by team, recent request traces, and shadow comparison reports.
 - Create, list, and promote team prompt versions.
 
-Teams can also create evaluation datasets and submit evaluation runs through the team-authenticated API. Evaluation results use exact or substring checks against expected outputs; this is a simple repeatable comparison, not an LLM judge or a guarantee of model quality.
+The admin page also provides a team-key-authenticated evaluation form to create datasets, queue runs, and poll run status. Evaluation results use exact or substring checks against expected outputs; this is a simple repeatable comparison, not an LLM judge or a guarantee of model quality. Team API keys entered for evaluations or the refund-agent demo are used in memory by the page and are not saved to browser storage.
 
 ## Routing policies and providers
 
@@ -83,7 +83,7 @@ The queue must be configured and working for comparisons to run. Shadow jobs car
 
 ## Guardrails, budgets, and caching
 
-- **Personal-data redaction:** Tomato detects and masks common email, phone, Aadhaar, and PAN patterns in request messages before sending them to a chat provider. Pattern matching is not comprehensive data-loss prevention; callers should not send sensitive information they are not permitted to share.
+- **Personal-data redaction:** Tomato detects and masks common email, phone, Aadhaar, and PAN patterns in request messages before sending them to a chat provider. Python's Unicode digit matching also recognizes Devanagari numerals in phone and Aadhaar patterns embedded in Hindi text. This is pattern matching, not comprehensive data-loss prevention; Hindi names and other unrecognized forms are not guaranteed to be detected.
 - **Blocked topics:** Each team may configure terms that should be rejected. Matching is case-insensitive substring matching, not semantic content moderation.
 - **Structured output:** A supplied JSON Schema is checked before the provider request. If the first response is invalid, Tomato makes one repair attempt; invalid output after that returns an error.
 - **Rate and budget limits:** Per-key RPM and monthly team token/INR limits are enforced. A limit set to zero is unlimited. Cost tracking depends on the provider rates configured by the operator; unset or zero rates record zero INR cost. Since final token usage is known after a provider responds, a request can cross a budget and still incur provider usage.
@@ -121,7 +121,7 @@ PostgreSQL stores teams, keys, traces, prompts, evaluation data, and semantic-ca
 
 ## Refund-agent demonstration
 
-`POST /api/agent/refund` accepts a customer message and uses model tool calls to look up an order or issue an eligible refund. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
+`POST /api/agent/refund` accepts a customer message and uses model tool calls to look up an order or issue an eligible refund. The admin page includes a demo form for this endpoint. It operates only on three seeded synthetic orders; it does not connect to a commerce system, payment processor, or real customer account. Refund state changes in this demo database only.
 
 ## Tests and performance check
 
@@ -142,7 +142,7 @@ python -m pytest tests/test_gateway_load.py::test_fifty_concurrent_streams_repor
 
 Repeated runs on Windows/Python 3.13 measured 50 concurrent streams at 59.92–62.01 ms server-response p95 with a fixed 10 ms mock-provider wait, or 49.92–52.01 ms estimated gateway overhead. Results straddle the 50 ms target, so G2 is not consistently met. The client-observed p95 was about 449 ms and includes test-client scheduling; these are local single-process measurements, not a Vercel production benchmark. Optimize and rerun the test, then perform a controlled hosted benchmark before making deployment throughput claims.
 
-The 2026-12-27 hosted smoke verified health/readiness, evaluator hooks, non-stream chat, SSE completion, chaos fallback, blocked-topic rejection, and authenticated cache metrics. The deployed refund-agent endpoint returned HTTP 500; QStash delivery and the shadow-comparison changes in this source have not yet been verified on Production.
+The hosted smoke verified health/readiness, evaluator hooks, non-stream chat, SSE completion, chaos fallback, blocked-topic rejection, and authenticated cache metrics. The Production OpenAPI schema now includes the shadow-report route, and an unauthenticated request receives the expected 401; this confirms route deployment, not QStash job delivery or a persisted comparison. A previous hosted refund-agent request returned HTTP 500; the cause and current end-to-end behavior still require verification with a team key and runtime logs.
 
 ## Questions and limitations
 

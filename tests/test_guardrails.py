@@ -23,6 +23,25 @@ def test_redacts_indian_identifiers_contact_details_and_phone() -> None:
     assert "[PAN_REDACTED]" in redacted
 
 
+def test_redacts_pii_with_devanagari_digits_in_hindi_text() -> None:
+    source = "मेरा फोन नंबर ९८७६५४३२१० है, आधार १२३४ ५६७८ ९०१२, पैन ABCDE1234F, ईमेल dev@example.com"
+
+    redacted = redact_pii(source)
+
+    assert "९८७६५४३२१०" not in redacted
+    assert "१२३४ ५६७८ ९०१२" not in redacted
+    assert all(
+        marker in redacted
+        for marker in (
+            "[PHONE_REDACTED]",
+            "[AADHAAR_REDACTED]",
+            "[PAN_REDACTED]",
+            "[EMAIL_REDACTED]",
+        )
+    )
+    assert "मेरा फोन नंबर" in redacted
+
+
 def test_redact_messages_reports_change_without_mutating_input() -> None:
     original = [{"role": "user", "content": "mail a@example.com"}]
 

@@ -23,6 +23,14 @@ async def test_admin_ui_is_served_with_team_and_policy_controls() -> None:
     assert "Tomato AI // Control Room" in page
     assert "/api/admin/teams" in page
     assert "routing_policy" in page
+    assert 'id="trace-explorer"' in page
+    assert "/api/admin/traces" in page
+    assert 'id="shadow-report"' in page
+    assert "/api/admin/shadow/report" in page
+    assert 'id="evaluation-tools"' in page
+    assert "/api/evals/runs" in page
+    assert 'id="refund-demo"' in page
+    assert "/api/agent/refund" in page
 
 
 def test_gateway_exposes_required_openai_and_eval_hook_paths() -> None:
