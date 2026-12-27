@@ -17,6 +17,7 @@ from app.database import SessionFactory, engine, initialize_database
 from app.db_models import MockOrder
 from app.gateway import router as gateway_router
 from app.jobs import process_job
+from app.job_queue import queue_configuration_error
 from app.providers import configured_providers
 from app.redis_client import get_redis
 from app.routing import ProviderRouter
@@ -103,6 +104,9 @@ def create_app(
 
     @application.get("/readyz")
     async def ready() -> dict[str, str]:
+        configuration_error = queue_configuration_error(get_settings())
+        if configuration_error:
+            raise HTTPException(status_code=503, detail=configuration_error)
         try:
             async with engine.connect() as connection:
                 await connection.execute(text("SELECT 1"))

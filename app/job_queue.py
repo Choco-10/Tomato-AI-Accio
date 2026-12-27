@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 from redis.exceptions import RedisError
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
@@ -16,12 +16,35 @@ class QueueError(RuntimeError):
     pass
 
 
+def queue_configuration_error(settings: Settings) -> str | None:
+    backend = settings.queue_backend.strip().casefold()
+    if backend not in {"redis", "qstash"}:
+        return "QUEUE_BACKEND must be either redis or qstash."
+    if settings.app_env.strip().casefold() == "vercel" and backend != "qstash":
+        return "Vercel deployments require QUEUE_BACKEND=qstash."
+    if backend == "qstash":
+        missing = [
+            name
+            for name, value in (
+                ("QSTASH_TOKEN", settings.qstash_token),
+                ("WORKER_URL", settings.worker_url),
+                ("WORKER_TOKEN", settings.worker_token),
+            )
+            if not value
+        ]
+        if missing:
+            return f"QStash requires {', '.join(missing)}."
+    return None
+
+
 async def enqueue_job(job_type: str, payload: dict[str, Any]) -> None:
     settings = get_settings()
+    configuration_error = queue_configuration_error(settings)
+    if configuration_error:
+        raise QueueError(configuration_error)
+
     message = {"type": job_type, "payload": payload}
-    if settings.queue_backend == "qstash":
-        if not settings.qstash_token or not settings.worker_url or not settings.worker_token:
-            raise QueueError("QStash requires QSTASH_TOKEN, WORKER_URL, and WORKER_TOKEN.")
+    if settings.queue_backend.strip().casefold() == "qstash":
         try:
             async with httpx.AsyncClient(timeout=5) as client:
                 response = await client.post(

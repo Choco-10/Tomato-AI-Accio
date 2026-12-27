@@ -12,6 +12,7 @@ from app import gateway
 from app.auth import TeamAuth, require_team
 from app.config import Settings
 from app.database import get_session
+from app.job_queue import QueueError
 from app.main import create_app
 
 PROVIDER_DELAY_SECONDS = 0.01
@@ -21,6 +22,15 @@ CONCURRENT_STREAMS = 50
 class FakeSession:
     async def commit(self) -> None:
         return None
+
+    async def rollback(self) -> None:
+        return None
+
+    async def scalar(self, _query):
+        return None
+
+    def in_transaction(self) -> bool:
+        return False
 
 
 class FakeUpstream:
@@ -258,6 +268,60 @@ async def test_shadow_header_rejects_unknown_candidate_without_calling_provider(
 
     assert response.status_code == 400
     assert "Unknown provider" in response.json()["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_shadow_queue_failure_does_not_fail_primary_response(monkeypatch, caplog) -> None:
+    app = await configure_test_app(monkeypatch)
+
+    async def fail_enqueue(_payload):
+        raise QueueError("synthetic QStash failure")
+
+    monkeypatch.setattr(gateway, "enqueue_shadow_comparison", fail_enqueue)
+    transport = httpx.ASGITransport(app=app)
+    body = {
+        "model": "auto",
+        "messages": [{"role": "user", "content": "synthetic request"}],
+        "temperature": 0.5,
+    }
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/v1/chat/completions",
+            headers={
+                "Authorization": "Bearer synthetic-load-key",
+                "X-Tomato-Shadow-Provider": "openrouter",
+            },
+            json=body,
+        )
+
+    assert response.status_code == 200
+    assert "Could not enqueue shadow comparison." in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_refund_agent_survives_trace_queue_failure(monkeypatch, caplog) -> None:
+    app = await configure_test_app(monkeypatch)
+
+    async def fail_enqueue(**_fields):
+        raise QueueError("synthetic QStash failure")
+
+    monkeypatch.setattr(gateway, "enqueue_trace", fail_enqueue)
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.post(
+            "/api/agent/refund",
+            headers={
+                "Authorization": "Bearer synthetic-load-key",
+                "Content-Type": "application/json",
+            },
+            json={"customer_message": "Please check order TOM-1001."},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["resolution"] == "ok"
+    assert "Could not enqueue request trace." in caplog.text
 
 
 @pytest.mark.asyncio

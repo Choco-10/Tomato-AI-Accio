@@ -172,14 +172,21 @@ async def _record_usage(
 
 
 def _queue_trace(background_tasks: BackgroundTasks, **fields: Any) -> None:
-    background_tasks.add_task(enqueue_trace, **fields)
+    background_tasks.add_task(_enqueue_trace_safely, **fields)
 
 
-async def _enqueue_stream_trace(**fields: Any) -> None:
+async def _enqueue_trace_safely(**fields: Any) -> None:
     try:
         await enqueue_trace(**fields)
     except QueueError:
-        logger.exception("Could not enqueue streamed request trace.")
+        logger.exception("Could not enqueue request trace.")
+
+
+async def _enqueue_shadow_safely(payload: dict[str, Any]) -> None:
+    try:
+        await enqueue_shadow_comparison(payload)
+    except QueueError:
+        logger.exception("Could not enqueue shadow comparison.")
 
 
 def _queue_failure_trace(
@@ -424,7 +431,7 @@ async def chat_completions(
                 except SQLAlchemyError:
                     logger.exception("Could not account streamed provider usage.")
                 background_tasks.add_task(
-                    _enqueue_stream_trace,
+                    _enqueue_trace_safely,
                     team_id=team.id,
                     route=team.routing_policy,
                     provider=provider_name,
@@ -455,7 +462,7 @@ async def chat_completions(
                     }
                     primary_model = request.app.state.provider_router.providers[provider_name].model
                     background_tasks.add_task(
-                        enqueue_shadow_comparison,
+                        _enqueue_shadow_safely,
                         make_shadow_job(
                             team_id=team.id,
                             primary_provider=provider_name,
@@ -556,7 +563,7 @@ async def chat_completions(
     if candidate_provider and candidate_provider != provider_name:
         primary_model = request.app.state.provider_router.providers[provider_name].model
         background_tasks.add_task(
-            enqueue_shadow_comparison,
+            _enqueue_shadow_safely,
             make_shadow_job(
                 team_id=team.id,
                 primary_provider=provider_name,
