@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
@@ -92,6 +92,10 @@ def create_app(
         application.include_router(agent_router)
     if include_test_hooks:
         application.include_router(test_hooks_router)
+
+    @application.get("/", include_in_schema=False)
+    async def root() -> RedirectResponse:
+        return RedirectResponse(url="/admin", status_code=307)
 
     @application.get("/healthz")
     async def health() -> dict[str, str]:
